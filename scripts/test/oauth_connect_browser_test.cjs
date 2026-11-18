@@ -102,6 +102,20 @@ test('password entry signs in without requesting an email code and keeps consent
   } finally { await context.close(); }
 });
 
+test('a throttled password request shows when to retry', async () => {
+  const { context, page } = await openPage();
+  try {
+    await page.route('**/oauth/password', route => route.fulfill({ status: 429, json: { error: 'too_many_attempts' } }));
+    await page.locator('#login-password').click();
+    await page.locator('#email').fill('reviewer@example.test');
+    await page.locator('#password').fill('fixture-only-password');
+    await page.locator('#email-submit').click();
+    await page.getByText('Too many sign-in attempts. Start the connection again in an hour.').waitFor();
+    assert.equal(await page.locator('#consent').isVisible(), false);
+    assert.equal(await page.locator('#password').inputValue(), '');
+  } finally { await context.close(); }
+});
+
 test('email-code entry still works and switching methods clears the password', async () => {
   const { context, page, errors } = await openPage();
   try {

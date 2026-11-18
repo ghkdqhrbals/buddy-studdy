@@ -70,13 +70,21 @@ class McpOAuthPersistenceAdapter(
         .fetch().rowsUpdated().awaitSingle()
     override suspend fun allowEmail(emailHash: String, remoteHash: String): Boolean {
         val email = rate("email:$emailHash", 5)
-        val remote = rate("remote:$remoteHash", 30)
+        val remote = allowLoginFrom(remoteHash)
         return email && remote
+    }
+    override suspend fun allowLoginFrom(remoteHash: String): Boolean = rate("remote:$remoteHash", 30)
+    override suspend fun allowPasswordResult(emailHash: String, matched: Boolean): Boolean {
+        val key = "password-failures:$emailHash"
+        if (!matched) return rate(key, PASSWORD_FAILURE_LIMIT)
+        val failures = redis.opsForValue().get("buddystudy:mcp-oauth:$key").awaitSingleOrNull()
+        return (failures?.toLong() ?: 0L) < PASSWORD_FAILURE_LIMIT
     }
     override suspend fun allowStart(remoteHash: String): Boolean = rate("start:$remoteHash", 60)
     private suspend fun rate(key: String, limit: Long): Boolean = redis.execute(RATE,
         listOf("buddystudy:mcp-oauth:$key"), listOf(limit.toString())).next().awaitSingle() == 1L
     companion object {
+        private const val PASSWORD_FAILURE_LIMIT = 5L
         private val RATE = DefaultRedisScript("""
             local n = redis.call('INCR', KEYS[1])
             if n == 1 then redis.call('EXPIRE', KEYS[1], 3600) end

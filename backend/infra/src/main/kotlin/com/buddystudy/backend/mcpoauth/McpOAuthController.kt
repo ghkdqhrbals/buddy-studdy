@@ -191,6 +191,10 @@ class McpOAuthController(
     @ExceptionHandler(IllegalArgumentException::class)
     fun invalidRequest() = ResponseEntity.badRequest().body(mapOf("error" to "invalid_request"))
 
+    @ExceptionHandler(McpOAuthLoginThrottled::class)
+    fun loginThrottled() = ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+        .body(mapOf("error" to "too_many_attempts"))
+
     private fun setBrowserCookie(start: McpOAuthStart, exchange: ServerWebExchange) {
         exchange.response.addCookie(ResponseCookie.from(cookieName(start.id), start.browserSecret)
             .httpOnly(true).secure(true).sameSite("Lax").path("/oauth").maxAge(Duration.ofMinutes(10)).build())

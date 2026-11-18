@@ -71,6 +71,7 @@ translate();
 async function request(path, body) {
   if (!hasValidRequest) throw new Error(text('ChatGPT에서 연결을 다시 시작해 주세요.', 'Restart the connection from ChatGPT.'));
   const response = await fetch(path, {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json', 'X-OAuth-Intent': 'connect'}, body: JSON.stringify({id, ...body})});
+  if (response.status === 429) throw new Error(text('로그인 시도 한도에 도달했습니다. 한 시간 후에 연결을 다시 시작해 주세요.', 'Too many sign-in attempts. Start the connection again in an hour.'));
   if (!response.ok) throw new Error(text('요청이 만료되었습니다. 연결을 다시 시작해 주세요.', 'This request expired. Restart the connection.'));
   return response.json();
 }

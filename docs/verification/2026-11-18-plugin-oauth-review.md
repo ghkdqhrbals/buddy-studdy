@@ -58,6 +58,38 @@ The public author package is 0.2.2 with the same identity, endpoint, OAuth clien
 five scopes, five positive and three negative cases, demo URL and country
 targeting. Reviewer credentials remain exclusively in private portal fields.
 
+## Repeated password sign-in
+
+A new production authorization session accepted the dedicated password for all
+five requested scopes and returned an empty required-terms list. A separate
+management session accepted the same credential. In the next authorization
+session the same credential returned HTTP 200 with `verified: false` before
+consent. That response does not identify the specific limit hit. The historical
+review notification does not provide a request ID for comparison.
+
+The deployed service charged successful password sign-ins, failed password
+attempts and email-code deliveries to the same five-per-email hourly counter.
+Either an email or network limit produced the same response as invalid
+credentials. The candidate counts failed passwords per email across grants,
+keeps the existing network ceiling for all attempts and returns HTTP 429 with
+retry guidance when throttled. Code delivery still has its own five-per-email
+hourly budget.
+
+All 49 repository OAuth tests passed, as did six Chrome fixture cases, including
+the 429 retry message. An additional test against an isolated local Redis
+instance exercised the production persistence adapter. Six successful attempts
+left the password failure budget and all five code deliveries available.
+Five failed passwords blocked further attempts for that email. Password and
+code attempts together reached the shared 30-attempt network limit. The
+locally rebuilt 0.2.2 archive passed package validation and its SHA-256 was
+`fd8d2a55682c16289683bfbe80b4e89837c60dd50b9d92baee285d02e0d29a26`.
+
+For the replacement version's private reviewer instructions, start **Connect**
+on BuddyStudy in ChatGPT, select **Sign in with a password**, enter the
+credentials from the private review fields, then select **Allow connection**.
+`https://api.ghkdqhrbals.org/oauth/manage` permits standalone credential
+verification. Starting from ChatGPT is required to authorize ChatGPT itself.
+
 ## Rollout and resubmission
 
 Pending: Backend-only Actions deployment, post-deployment new portal connection,

@@ -39,7 +39,11 @@ user account connection, not an administrator account integration.
   per-request HttpOnly Secure SameSite=Lax browser cookie.
 - `/oauth/connect.html`: KO/EN Apple, Google or email login for an existing ACTIVE
   account, followed by required account terms and separate ChatGPT data consent.
-  Email login accepts an emailed code or the existing email-account password.
+  Email accounts can choose their password or an emailed code on the first screen.
+  The hourly password failure limit is five per email address, shared across
+  authorization requests. Successful password sign-ins do not spend this limit
+  or the email-code delivery allowance. Both login methods count towards the
+  network limit of 30 attempts per hour. Throttled password requests return 429.
   Social login requires an exact existing provider/subject match; it never links
   accounts by email. No signup, raw app token input or administrator login occurs.
   Unknown and ambiguous emails cannot sign in. Email delivery to Apple relay
