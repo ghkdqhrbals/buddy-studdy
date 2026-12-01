@@ -33,8 +33,14 @@ before(async () => {
         case '/oauth/email-code': return json({ sent: true });
         case '/oauth/verify': return json({ verified: body.code === '12345678' });
         case '/oauth/terms': return json([]);
+        case '/oauth/consent': return json({ redirect: '/fixture/callback?code=test-code&state=test-state' });
         default: return json({ error: 'unexpected_fixture_request' }, 404);
       }
+    }
+    if (url.pathname === '/fixture/callback') {
+      response.writeHead(200, { 'Content-Type': 'text/plain' });
+      response.end('Authorization received');
+      return;
     }
     if (url.pathname === '/favicon.ico') { response.writeHead(204); response.end(); return; }
     const relative = url.pathname.replace(/^\//, '');
@@ -98,6 +104,11 @@ test('password entry signs in without requesting an email code and keeps consent
     assert.equal(passwordCalls.length, 1);
     assert.equal(passwordCalls[0].body.id, requestId);
     assert.equal(passwordCalls[0].body.password, 'fixture-only-password');
+    await page.getByRole('button', { name: 'Allow connection', exact: true }).click();
+    await page.waitForURL(baseUrl + '/fixture/callback?code=test-code&state=test-state');
+    assert.deepEqual(calls.filter(call => call.path === '/oauth/consent').map(call => call.body), [
+      { id: requestId, allow: true }
+    ]);
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });

@@ -92,6 +92,14 @@ verification. Starting from ChatGPT is required to authorize ChatGPT itself.
 
 ## Rollout and resubmission
 
+On December 1, the production login HTML still offered the email entry with
+the password switch inside it. PR #34 contained the UI change, while the
+separate password failure counter was present only in a local commit.
+Both changes were integrated against main at `b99a5286`. All 49 backend
+OAuth tests and six local Chrome cases passed. The password case now follows
+the explicit consent action through navigation to a fixture callback. The
+0.2.2 ZIP also passed the manifest and archive checks.
+
 Pending: Backend-only Actions deployment, post-deployment new portal connection,
 saved 0.2.2 draft validation, private reviewer instructions readback and renewed
 developer attestations before an authorized review submission. A successful
