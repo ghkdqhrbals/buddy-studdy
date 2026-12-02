@@ -29,6 +29,16 @@ class McpOAuthControllerTest {
     }
 
     @Test
+    fun `throttled password sign in is distinguishable from a wrong password`(): Unit = runBlocking {
+        Mockito.`when`(port.passwordLogin(id, "secret", "user@example.com", "fixture-password", "unknown"))
+            .thenThrow(McpOAuthLoginThrottled())
+        client.post().uri("/oauth/password").header(HttpHeaders.ORIGIN, issuer).header("X-OAuth-Intent", "connect")
+            .cookie("__Secure-bs-oauth-$id", "secret").contentType(MediaType.APPLICATION_JSON)
+            .bodyValue(mapOf("id" to id, "email" to "user@example.com", "password" to "fixture-password"))
+            .exchange().expectStatus().isEqualTo(429).expectBody().jsonPath("$.error").isEqualTo("too_many_attempts")
+    }
+
+    @Test
     fun `scope display comes from the cookie bound server request`(): Unit = runBlocking {
         Mockito.`when`(port.browserScopes(id, "secret")).thenReturn(setOf("learning:read", "learning:write"))
         client.post().uri("/oauth/session").header(HttpHeaders.ORIGIN, issuer).header("X-OAuth-Intent", "connect")

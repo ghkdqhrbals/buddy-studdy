@@ -131,10 +131,33 @@ class McpOAuthServiceTest {
     }
 
     @Test
-    fun `password login cannot create unknown identities exceed attempt limits or authenticate inactive owners`(): Unit = runBlocking {
+    fun `successful reconnects leave the failed password allowance available and failures span grants`(): Unit = runBlocking {
+        repeat(6) {
+            val start = service.start(request())
+            assertThat(service.passwordLogin(start.id, start.browserSecret, "user@example.com", "fixture-password", "ip")).isTrue()
+        }
+        assertThat(store.passwordFailures).isEmpty()
+        assertThat(sends).isZero()
         val start = service.start(request())
         repeat(5) { assertThat(service.passwordLogin(start.id, start.browserSecret, "user@example.com", "wrong", "ip")).isFalse() }
-        assertThat(service.passwordLogin(start.id, start.browserSecret, "user@example.com", "fixture-password", "ip")).isFalse()
+        for (grant in listOf(start, service.start(request()))) {
+            val result = runCatching { service.passwordLogin(grant.id, grant.browserSecret, "user@example.com", "fixture-password", "ip") }
+            assertThat(result.exceptionOrNull()).isInstanceOf(McpOAuthLoginThrottled::class.java)
+            assertThat(store.rows[grant.id]!!.verified).isFalse()
+        }
+    }
+
+    @Test
+    fun `the network limit also applies to correct passwords`(): Unit = runBlocking {
+        val start = service.start(request())
+        store.allowed = false
+        val result = runCatching { service.passwordLogin(start.id, start.browserSecret, "user@example.com", "fixture-password", "ip") }
+        assertThat(result.exceptionOrNull()).isInstanceOf(McpOAuthLoginThrottled::class.java)
+        assertThat(store.rows[start.id]!!.verified).isFalse()
+    }
+
+    @Test
+    fun `password login cannot create unknown identities or authenticate inactive owners`(): Unit = runBlocking {
         val inactive = service.start(request())
         store.active = false
         assertThat(service.passwordLogin(inactive.id, inactive.browserSecret, "user@example.com", "fixture-password", "ip")).isFalse()
@@ -362,6 +385,13 @@ class McpOAuthServiceTest {
         override suspend fun allowToken(idHash: String) = allowed
         override suspend fun purgeExpired() = 0L
         override suspend fun allowEmail(emailHash: String, remoteHash: String) = allowed
+        override suspend fun allowLoginFrom(remoteHash: String) = allowed
+        val passwordFailures = mutableMapOf<String, Int>()
+        override suspend fun allowPasswordResult(emailHash: String, matched: Boolean): Boolean {
+            val failures = passwordFailures.getOrDefault(emailHash, 0)
+            if (!matched) passwordFailures[emailHash] = failures + 1
+            return failures < 5
+        }
         override suspend fun allowStart(remoteHash: String) = allowed
     }
 }

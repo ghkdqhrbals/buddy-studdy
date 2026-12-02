@@ -1,9 +1,15 @@
-# Public submission checkpoint — 2026-11-03
+# Public submission checkpoint — 2026-11-18
 
 The requested outcome is a published BuddyStudy plugin in the ChatGPT directory.
 A deploy, private installation or locally valid archive does not meet that outcome.
 
-## Confirmed preparation
+OpenAI returned 0.2.1 for changes on November 18 KST because reviewers could
+not finish sign-in or OAuth. The portal shows **Changes required / Not published**.
+The candidate for resubmission is 0.2.2. The
+[review follow-up](../../docs/verification/2026-11-18-plugin-oauth-review.md)
+records the submitted-host reconnect, access issues and verification.
+
+## November 3 submission evidence
 
 - Public author source is `plugins/buddystudy`; the existing private development
   plugin remains `plugin_asdk_app_6ad7f06754188191aeff97c815be527e`.
@@ -60,7 +66,7 @@ A deploy, private installation or locally valid archive does not meet that outco
 | Attestations | Resolved: the owner explicitly confirmed the six current statements. Those confirmed statements were recorded in the unchanged submission dialog; no facts were inferred from the request to build the plugin. |
 | Review and publication | Submitted 0.2.1. The returned release is `pluginrel_2f60fa2567c48191aaeaacea004ccb6c`, with **In review / Not published** verified in the portal. Approval and directory publication remain incomplete. |
 
-## Resume order
+## November 3 submission history
 
 1. [Build/dispatch/watch 41291649367](https://github.com/ghkdqhrbals/buddy-studdy/actions/runs/41291649367)
    and [backend rollout 41292174834](https://github.com/ghkdqhrbals/personal-deploy/actions/runs/41292174834)
@@ -68,7 +74,7 @@ A deploy, private installation or locally valid archive does not meet that outco
    refresh, public rescan and the approved host case run are recorded in the
    [live evidence](../../docs/plugin-live-review-2026-11-01.md).
 2. Track the [submitted release](https://platform.openai.com/plugins/manage/plugin_asdk_app_6ae65ced3f908191ba7ddf9ba790bd25?version=pluginrel_2f60fa2567c48191aaeaacea004ccb6c),
-   currently **In review**. Do not reupload, cancel or replace the submitted
+   then **In review**. Do not reupload, cancel or replace the submitted
    version merely to refresh its status.
 3. After approval, verify the intended release and country targeting, publish
    within the existing authorization and verify the actual directory listing.

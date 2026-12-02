@@ -91,7 +91,11 @@ interface McpOAuthStorePort {
     suspend fun purgeExpired(): Long
     suspend fun allowStart(remoteHash: String): Boolean
     suspend fun allowEmail(emailHash: String, remoteHash: String): Boolean
+    suspend fun allowLoginFrom(remoteHash: String): Boolean
+    suspend fun allowPasswordResult(emailHash: String, matched: Boolean): Boolean
 }
+
+class McpOAuthLoginThrottled : RuntimeException()
 
 data class McpOAuthAccount(val id: Long, val email: String)
 data class McpOAuthLoginState(val verified: Boolean, val email: String?, val managementOnly: Boolean)
