@@ -191,3 +191,21 @@ test('Korean mobile chooser and password form remain readable and localized', as
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
+
+test('email-only chooser fits a narrow dark viewport without a social separator', async () => {
+  const { context, page, errors } = await openPage(undefined, { locale: 'ko-KR', viewport: { width: 320, height: 640 } });
+  try {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.route('**/oauth/login-options', route => route.fulfill({ json: { providers: [] } }));
+    await page.reload();
+    await page.waitForFunction(() => !document.querySelector('#login-password').disabled);
+    assert.equal(await page.locator('.method-divider').isVisible(), false);
+    assert.ok(await page.locator('#screen-title').evaluate(node => node.getBoundingClientRect().height > 20));
+    assert.ok(await page.locator('.brand').evaluate(img => img.naturalWidth > 0));
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await capture(page, 'email-only-dark-mobile-ko');
+    await page.locator('#login-email').click();
+    assert.equal(await page.getByLabel('계정 이메일').isVisible(), true);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});

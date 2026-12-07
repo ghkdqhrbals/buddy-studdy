@@ -7,22 +7,22 @@
 </head>
 <body>
 <div class="page" data-stage="choose">
-<header><span class="brand">BuddyStudy</span><button id="language" class="text-button" type="button">English</button></header>
+<header><img class="brand" src="/oauth/assets/buddystudy.png" width="110" height="58" alt="BuddyStudy"><button id="language" class="text-button" type="button">English</button></header>
 <main>
 <h1 id="screen-title" tabindex="-1">BuddyStudy 로그인</h1>
-<p id="screen-description" class="description">로그인하면 내 프로필과 학습 기록을 ChatGPT에서 확인할 수 있습니다.</p>
+<p id="screen-description" class="description">계정에 로그인할 방법을 선택하세요.</p>
 <section id="login" aria-labelledby="screen-title">
 <div id="login-methods" class="login-methods">
 <button id="login-apple" class="provider-button" type="button" hidden><img src="/oauth/assets/apple.svg" alt="" width="22" height="26"><span data-ko="Apple로 로그인" data-en="Sign in with Apple">Apple로 로그인</span></button>
 <button id="login-google" class="provider-button" type="button" hidden><img src="/oauth/assets/google.svg" alt="" width="21" height="22"><span data-ko="Google로 로그인" data-en="Sign in with Google">Google로 로그인</span></button>
+<div class="method-divider" aria-hidden="true"><span data-ko="또는" data-en="or">또는</span></div>
 <button id="login-password" class="provider-button email-button" type="button"><span data-ko="비밀번호로 로그인" data-en="Sign in with a password">비밀번호로 로그인</span></button>
 <button id="login-email" class="provider-button email-button" type="button"><span data-ko="이메일 인증번호로 로그인" data-en="Sign in with an email code">이메일 인증번호로 로그인</span></button>
 </div>
 <form id="email-form" hidden>
 <label for="email" data-ko="계정 이메일" data-en="Account email">계정 이메일</label>
 <input id="email" type="email" autocomplete="email" maxlength="254" placeholder="name@example.com" required>
-<p class="hint" data-ko="BuddyStudy 프로필에 표시된 이메일을 사용하세요." data-en="Use the email shown in your BuddyStudy profile.">BuddyStudy 프로필에 표시된 이메일을 사용하세요.</p>
-<div id="password-fields" hidden><label for="password" data-ko="비밀번호" data-en="Password">비밀번호</label><input id="password" type="password" autocomplete="current-password" maxlength="256"><p class="hint" data-ko="이메일로 가입한 계정만 사용할 수 있습니다." data-en="For accounts registered with email and password.">이메일로 가입한 계정만 사용할 수 있습니다.</p></div>
+<div id="password-fields" hidden><label for="password" data-ko="비밀번호" data-en="Password">비밀번호</label><input id="password" type="password" autocomplete="current-password" maxlength="256"></div>
 <button id="email-submit" class="primary" type="submit">인증번호 받기</button>
 <button id="login-method" class="text-button back" type="button">비밀번호로 로그인</button>
 <button id="back-to-methods" class="text-button back" type="button" data-ko="다른 방법으로 로그인" data-en="Other sign-in options">다른 방법으로 로그인</button>

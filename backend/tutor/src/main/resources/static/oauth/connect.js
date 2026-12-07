@@ -38,8 +38,8 @@ function translate() {
   };
   const descriptions = {
     entry: text(manage ? '아래에서 연결 관리 로그인을 다시 시작해 주세요.' : 'ChatGPT에서 BuddyStudy의 연결을 눌러 시작하세요. 이 주소만으로는 새 연결을 만들 수 없습니다.', manage ? 'Open connection management below to sign in again.' : 'In ChatGPT, select Connect for BuddyStudy. This page cannot start a new connection by itself.'),
-    choose: text(manage ? '로그인하고 내 계정에 연결된 앱을 관리하세요.' : '로그인하면 내 프로필과 학습 기록을 ChatGPT에서 확인할 수 있습니다.', manage ? 'Sign in to manage apps connected to your account.' : 'Sign in to view your profile and learning records in ChatGPT.'),
-    email: passwordMode ? text('이메일로 가입한 BuddyStudy 계정의 이메일과 비밀번호를 입력하세요.', 'Enter the email and password for your email-registered BuddyStudy account.') : text('BuddyStudy 계정 이메일로 인증번호를 보내드립니다.', 'Receive a verification code at your BuddyStudy account email.'),
+    choose: text(manage ? '로그인하고 내 계정에 연결된 앱을 관리하세요.' : '계정에 로그인할 방법을 선택하세요.', manage ? 'Sign in to manage apps connected to your account.' : 'Choose how to sign in to your account.'),
+    email: passwordMode ? text('이메일로 가입한 BuddyStudy 계정을 사용하세요.', 'Use the BuddyStudy account you created with email.') : text('BuddyStudy 계정 이메일로 인증번호를 보내드립니다.', 'Receive a verification code at your BuddyStudy account email.'),
     code: text(`${emailInput.value.trim()} 메일함을 확인하세요.`, `Enter the code sent to ${emailInput.value.trim()}.`),
     terms: text('동의한 내용은 BuddyStudy 계정에 저장됩니다.', 'Your choices are saved to your BuddyStudy account.'),
     consent: text(grantedScopes.has('learning:write') ? 'ChatGPT에서 내 학습을 이어갑니다.' : 'BuddyStudy 학습 기록을 공유합니다.', grantedScopes.has('learning:write') ? 'Continue your learning in ChatGPT.' : 'Share your BuddyStudy learning records.'),
