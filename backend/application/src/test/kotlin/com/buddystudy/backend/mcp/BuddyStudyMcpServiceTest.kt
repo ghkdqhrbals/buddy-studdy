@@ -534,6 +534,7 @@ class BuddyStudyMcpServiceTest {
             "requestFollowUp",
             "getQuestionThread",
             "createCustomQuestion",
+            "saveCustomRecords",
             "listPendingQuestions",
             "skipQuestion",
             "requestQuestion",

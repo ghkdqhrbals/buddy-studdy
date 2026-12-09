@@ -151,7 +151,7 @@ class StudyRecordWriteService(
     @Transactional
     override suspend fun updatePublicity(userId: Long, recordId: Long, isPublic: Boolean): QuestionEntity {
         val question = lockRecord(recordId, userId)
-        if (isPublic && question.source in setOf(QuestionSource.CUSTOM_QUESTION, QuestionSource.FOLLOW_UP)) {
+        if (isPublic && question.source == QuestionSource.FOLLOW_UP) {
             throw ApiException(HttpStatus.CONFLICT, ApiErrorCode.VALIDATION_ERROR, "Supplementary study records are private.")
         }
         question.apply(question.toStudyRecord().restrictPublicity(isPublic))

@@ -9,6 +9,7 @@ import com.buddystudy.backend.common.application.error.ApiException
 import com.buddystudy.backend.study.application.model.StudyRecordResponse
 import com.buddystudy.backend.study.application.model.TranslationViewMode
 import com.buddystudy.backend.study.application.model.toRecordResponse
+import com.buddystudy.backend.study.application.port.inbound.CustomRecordInput
 import com.buddystudy.backend.study.application.port.inbound.CreateCustomQuestionUseCase
 import com.buddystudy.backend.study.application.port.outbound.CustomQuestionReceipt
 import com.buddystudy.backend.study.application.port.outbound.CustomQuestionRequestPort
@@ -39,6 +40,7 @@ class CustomQuestionService(
         question: String,
         answer: String,
         language: String,
+        useVisibilityDefault: Boolean,
     ): StudyRecordResponse {
         val questionText = question.trim()
         val answerText = answer.trim()
@@ -48,7 +50,7 @@ class CustomQuestionService(
             throw ApiException(HttpStatus.UNPROCESSABLE_ENTITY, ApiErrorCode.VALIDATION_ERROR, "Provide a question (1–4000 characters), answer (1–12000 characters), language (ko, en, ja), and valid Idempotency-Key.")
         }
         // Serialize receipts per account, including concurrent requests from different devices/topics.
-        if (!requests.lockOwner(principal.userId)) missing()
+        val publicDefault = requests.lockOwnerAndGetPublicDefault(principal.userId) ?: missing()
         val hash = sha256(listOf(studyId.toString(), language, questionText, answerText).joinToString("") { "${it.length}:$it" })
         requests.find(principal.userId, idempotencyKey)?.let { receipt ->
             if (receipt.requestHash != hash) {
@@ -68,12 +70,23 @@ class CustomQuestionService(
                 // The existing terminal wire status keeps older clients able to decode record pages.
                 // source + absent grading fields identify authored content; no grading was performed.
                 difficultyLevel = study.difficultyLevel, status = QuestionStatus.GRADED,
-                source = QuestionSource.CUSTOM_QUESTION, publicQuestion = false,
+                source = QuestionSource.CUSTOM_QUESTION, publicQuestion = useVisibilityDefault && publicDefault,
                 scheduledFor = now, answeredAt = now, createdAt = now, updatedAt = now,
             ),
         )
         requests.save(principal.userId, idempotencyKey, CustomQuestionReceipt(saved.id, hash), now)
         return response(saved)
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    @RequirePermission(Permissions.RECORD_UPDATE)
+    override suspend fun saveRecords(
+        principal: Principal, studyId: Long, language: String, records: List<CustomRecordInput>,
+    ): List<StudyRecordResponse> {
+        if (records.size !in 1..20 || records.distinctBy { it.key.lowercase() }.size != records.size) {
+            throw ApiException(HttpStatus.UNPROCESSABLE_ENTITY, ApiErrorCode.VALIDATION_ERROR, "Supply 1–20 Q&A pairs with distinct keys.")
+        }
+        return records.map { create(principal, studyId, it.key, it.question, it.answer, language, useVisibilityDefault = true) }
     }
 
     private fun response(question: QuestionEntity) = question.toStudyRecord().toProjection().toRecordResponse(

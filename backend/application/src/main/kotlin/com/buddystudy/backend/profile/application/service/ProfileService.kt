@@ -104,6 +104,7 @@ class ProfileService(
         command.avatarSymbolName?.let { user.avatarSymbolName = it.take(64) }
         command.avatarColorSeed?.let { user.avatarColorSeed = it.take(64) }
         command.allowPublicQuestions?.let { user.allowPublicQuestions = it }
+        command.customQuestionsPublicByDefault?.let { user.customQuestionsPublicByDefault = it }
         command.avatarMode?.let { requestedMode ->
             user.avatarMode = requestedMode.toAvatarMode(default = user.avatarMode)
             if (!requestedMode.equals(PHOTO_AVATAR_MODE, ignoreCase = true)) {

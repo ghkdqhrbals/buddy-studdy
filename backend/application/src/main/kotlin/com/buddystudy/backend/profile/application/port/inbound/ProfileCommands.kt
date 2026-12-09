@@ -8,6 +8,7 @@ data class ProfileUpdateCommand(
     val avatarMode: String? = null,
     val avatarConfig: Map<String, String>? = null,
     val allowPublicQuestions: Boolean? = null,
+    val customQuestionsPublicByDefault: Boolean? = null,
 )
 
 data class AvatarUpdateCommand(

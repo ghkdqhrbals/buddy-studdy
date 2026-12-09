@@ -16,6 +16,7 @@ data class UserProfileResponse(
     val avatarMode: String = "BUILDER",
     val avatarConfig: Map<String, String>? = null,
     val allowPublicQuestions: Boolean = true,
+    val customQuestionsPublicByDefault: Boolean = true,
 )
 
 data class AvatarCategoryResponse(

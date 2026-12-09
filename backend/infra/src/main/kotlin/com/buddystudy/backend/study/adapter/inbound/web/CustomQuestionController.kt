@@ -23,6 +23,7 @@ data class CustomQuestionRequest(
     @field:NotBlank @field:Size(max = 4_000) var question: String = "",
     @field:NotBlank @field:Size(max = 12_000) var answer: String = "",
     @field:NotBlank var language: String = "",
+    var useVisibilityDefault: Boolean = false,
 )
 
 interface CustomQuestionWebPort {
@@ -32,7 +33,7 @@ interface CustomQuestionWebPort {
 @Component
 class CustomQuestionWebAdapter(private val customQuestions: CreateCustomQuestionUseCase) : CustomQuestionWebPort {
     override suspend fun create(studyId: Long, key: String, body: CustomQuestionRequest, authentication: Authentication) =
-        customQuestions.create(authentication.principalOrThrow(), studyId, key, body.question, body.answer, body.language)
+        customQuestions.create(authentication.principalOrThrow(), studyId, key, body.question, body.answer, body.language, body.useVisibilityDefault)
 }
 
 @RestController

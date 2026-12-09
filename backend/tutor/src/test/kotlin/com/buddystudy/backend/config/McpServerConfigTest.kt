@@ -401,10 +401,10 @@ class McpServerConfigTest {
             // One server serves alternating grants; a broader grant must never widen the next one.
             val cases = listOf(
                 Triple("learning:read", 15, 2),
-                Triple("learning:read,learning:write,learning:delete,profile:read", 28, 3),
+                Triple("learning:read,learning:write,learning:delete,profile:read", 29, 3),
                 Triple("learning:read", 15, 2),
                 Triple("learning:read,profile:read", 16, 3),
-                Triple("learning:read,learning:write", 25, 2),
+                Triple("learning:read,learning:write", 26, 2),
                 Triple("", 0, 0),
             )
             cases.forEach { (scopes, toolCount, resourceCount) ->
@@ -419,6 +419,7 @@ class McpServerConfigTest {
                 val tools = discover("tools/list", "tools")
                 assertThat(tools).`as`("tools for [$scopes]").hasSize(toolCount)
                 assertThat("get_my_context" in tools).isEqualTo("profile:read" in scopes)
+                assertThat("save_custom_records" in tools).isEqualTo("learning:write" in scopes)
                 assertThat("create_root_study" in tools).isEqualTo("learning:write" in scopes)
                 assertThat("delete_record" in tools).isEqualTo("learning:delete" in scopes)
                 assertThat(tools).doesNotContain("update_my_learning_context")

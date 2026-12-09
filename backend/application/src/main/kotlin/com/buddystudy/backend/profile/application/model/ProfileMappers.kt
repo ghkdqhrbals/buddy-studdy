@@ -17,6 +17,7 @@ fun UserEntity.toProfile() = UserProfileResponse(
     avatarMode = avatarMode.name,
     avatarConfig = avatarConfig.toAvatarConfigMap(),
     allowPublicQuestions = allowPublicQuestions,
+    customQuestionsPublicByDefault = customQuestionsPublicByDefault,
 )
 
 fun String?.toAvatarConfigMap(): Map<String, String>? {

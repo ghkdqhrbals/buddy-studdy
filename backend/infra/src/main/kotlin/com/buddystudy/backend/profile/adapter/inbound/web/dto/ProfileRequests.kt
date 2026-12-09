@@ -11,6 +11,7 @@ data class ProfileUpdateRequest @JsonCreator constructor(
     @JsonProperty("avatarMode") val avatarMode: String? = null,
     @JsonProperty("avatarConfig") val avatarConfig: Map<String, String>? = null,
     @JsonProperty("allowPublicQuestions") val allowPublicQuestions: Boolean? = null,
+    @JsonProperty("customQuestionsPublicByDefault") val customQuestionsPublicByDefault: Boolean? = null,
 )
 
 data class AvatarUpdateRequest @JsonCreator constructor(

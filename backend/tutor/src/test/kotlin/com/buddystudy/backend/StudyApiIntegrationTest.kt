@@ -913,7 +913,34 @@ class StudyApiIntegrationTest : MySqlIntegrationTestSupport() {
     }
 
     @Test
-    fun `custom questions cannot be graded published skipped or read by another owner and can be deleted`(): Unit = runBlocking {
+    fun `custom Q and A uses account visibility at creation only`(): Unit = runBlocking {
+        val owner = registerActiveUser("custom-default")
+        val study = createStudy(owner, "Visibility")
+        val path = "/api/v1/studies/${study.id}/custom-questions"
+        val body = """{"question":"What is a key?","answer":"A unique identifier.","language":"en","useVisibilityDefault":true}"""
+        fun save(key: String) = postJson(path, body, owner.accessToken, owner.deviceId, owner.clientSecret, key)
+            .also { assertThat(it.statusCode()).describedAs(it.body()).isEqualTo(201) }.json()
+        val original = save("custom-default-public")
+        val originalId = original["id"].asText()
+        assertThat(original["public"].asBoolean()).isTrue()
+        assertThat(original["gradingResult"].isNull && original["difficulty"].isNull).isTrue()
+        val patch = request("PATCH", "/api/v1/profile", """{"customQuestionsPublicByDefault":false}""",
+            owner.accessToken, owner.deviceId, owner.clientSecret)
+        assertThat(patch.statusCode()).describedAs(patch.body()).isEqualTo(200)
+        assertThat(patch.json()["customQuestionsPublicByDefault"].asBoolean()).isFalse()
+        val privateRecord = save("custom-default-private")
+        assertThat(privateRecord["public"].asBoolean()).isFalse()
+        assertThat(get("/api/v1/public/questions/${privateRecord["id"].asText()}").statusCode()).isEqualTo(404)
+        val publicDetail = get("/api/v1/public/questions/$originalId?language=en")
+        assertThat(publicDetail.statusCode()).describedAs(publicDetail.body()).isEqualTo(200)
+        assertThat(publicDetail.json()["answer"].asText()).isEqualTo("A unique identifier.")
+        val replay = save("custom-default-public")
+        assertThat(replay["id"].asText()).isEqualTo(originalId)
+        assertThat(replay["public"].asBoolean()).isTrue()
+    }
+
+    @Test
+    fun `custom questions remain ungraded and owners can publish and delete them`(): Unit = runBlocking {
         val owner = registerActiveUser("custom-lifecycle-owner")
         val other = registerActiveUser("custom-lifecycle-other")
         val study = createStudy(owner, "Custom lifecycle")
@@ -925,12 +952,12 @@ class StudyApiIntegrationTest : MySqlIntegrationTestSupport() {
         assertThat(postJson("/api/v1/records/$id/follow-ups", "{}", owner.accessToken, owner.deviceId, owner.clientSecret, "custom-no-followup").statusCode()).isEqualTo(409)
         assertThat(postJson("/api/v1/records/$id/skip", "{}", owner.accessToken, owner.deviceId, owner.clientSecret).statusCode()).isEqualTo(409)
         val publicity = request("PATCH", "/api/v1/records/$id/publicity", """{"isPublic":true}""", owner.accessToken, owner.deviceId, owner.clientSecret)
-        assertThat(publicity.statusCode()).describedAs(publicity.body()).isEqualTo(409)
+        assertThat(publicity.statusCode()).describedAs(publicity.body()).isEqualTo(200)
         val stored = questions.findById(id.toLong())!!
         assertThat(stored.score).isNull()
         assertThat(stored.gradingRequestId).isNull()
-        assertThat(stored.publicQuestion).isFalse()
-        assertThat(questions.findPublicAnsweredById(id.toLong())).isNull()
+        assertThat(stored.publicQuestion).isTrue()
+        assertThat(questions.findPublicAnsweredById(id.toLong())).isNotNull()
         assertThat(delete("/api/v1/records/$id", owner).statusCode()).isEqualTo(204)
         assertThat(getJson("/api/v1/records/$id", owner.accessToken, owner.deviceId, owner.clientSecret).statusCode()).isEqualTo(404)
     }

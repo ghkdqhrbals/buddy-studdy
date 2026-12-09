@@ -23,6 +23,7 @@ class UserEntity(
     var avatarConfig: String? = null,
     var bio: String = "",
     var allowPublicQuestions: Boolean = true,
+    var customQuestionsPublicByDefault: Boolean = true,
     var appLanguage: SupportedLanguage = SupportedLanguage.KOREAN,
     var openaiApiKeyCipher: String? = null,
     var freeSystemQuestionCount: Int = 0,

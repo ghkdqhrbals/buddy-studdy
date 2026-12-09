@@ -45,7 +45,7 @@ class StudyRecord private constructor(
 
     fun restrictPublicity(isPublic: Boolean, now: Instant = Instant.now()) = StudyRecordPublicityUpdate(
         publicQuestion = isPublic && when (question.recordType) {
-            StudyRecordType.QUESTION -> question.score != null
+            StudyRecordType.QUESTION -> question.score != null || question.source == "custom_question"
             StudyRecordType.VOICE_TUTOR -> question.questionStatus == "completed" && question.voiceRecordId != null &&
                 question.question.isNotBlank() && !question.answer.isNullOrBlank()
         },

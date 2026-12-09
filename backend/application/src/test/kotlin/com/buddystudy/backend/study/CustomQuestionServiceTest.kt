@@ -83,7 +83,7 @@ class CustomQuestionServiceTest {
 
     private class ReceiptStore : CustomQuestionRequestPort {
         val rows = mutableMapOf<Pair<Long, String>, CustomQuestionReceipt>()
-        override suspend fun lockOwner(userId: Long) = true
+        override suspend fun lockOwnerAndGetPublicDefault(userId: Long) = true
         override suspend fun find(userId: Long, key: String) = rows[userId to key]
         override suspend fun save(userId: Long, key: String, receipt: CustomQuestionReceipt, now: Instant) { rows[userId to key] = receipt }
     }

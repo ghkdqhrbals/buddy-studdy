@@ -12,8 +12,11 @@ import java.time.ZoneOffset
 
 @Repository
 class CustomQuestionRequestRepository(private val database: DatabaseClient) : CustomQuestionRequestPort {
-    override suspend fun lockOwner(userId: Long): Boolean = database.sql("select id from users where id = :id for update")
-        .bind("id", userId).fetch().one().awaitSingleOrNull() != null
+    override suspend fun lockOwnerAndGetPublicDefault(userId: Long): Boolean? = database.sql(
+        "select custom_questions_public_by_default from users where id = :id for update"
+    ).bind("id", userId).map { row, _ ->
+        requireNotNull(row.get("custom_questions_public_by_default", Boolean::class.javaObjectType))
+    }.one().awaitSingleOrNull()
 
     override suspend fun find(userId: Long, key: String): CustomQuestionReceipt? = database.sql(
         "select question_id, request_hash from question_custom_requests where user_id = :userId and idempotency_key = :key for update",

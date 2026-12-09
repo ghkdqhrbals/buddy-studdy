@@ -108,6 +108,7 @@ private fun ProfileUpdateRequest.toCommand() = ProfileUpdateCommand(
     avatarMode = avatarMode,
     avatarConfig = avatarConfig,
     allowPublicQuestions = allowPublicQuestions,
+    customQuestionsPublicByDefault = customQuestionsPublicByDefault,
 )
 
 private fun AvatarUpdateRequest.toCommand() = AvatarUpdateCommand(

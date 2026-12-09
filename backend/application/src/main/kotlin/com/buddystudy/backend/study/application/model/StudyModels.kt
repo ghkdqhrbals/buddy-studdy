@@ -41,7 +41,7 @@ data class StudyRecordResponse(
     val answer: String?,
     val gradingResult: GradingResultResponse?,
     val topic: String,
-    val difficulty: Int,
+    val difficulty: Int?,
     val answeredAt: Instant?,
     val isPublic: Boolean,
     val likeCount: Int = 0,

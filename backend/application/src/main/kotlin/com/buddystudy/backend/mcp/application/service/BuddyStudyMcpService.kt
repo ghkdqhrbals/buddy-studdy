@@ -1,5 +1,6 @@
 package com.buddystudy.backend.mcp.application.service
 
+import com.buddystudy.backend.study.application.port.inbound.CustomRecordInput
 import com.buddystudy.backend.auth.Principal
 import com.buddystudy.backend.auth.application.permission.Permissions
 import com.buddystudy.backend.auth.application.permission.RequirePermission
@@ -167,8 +168,12 @@ class BuddyStudyMcpService(
         followUps.thread(registered(principal), positiveId(recordId, "record_id"), language, view)
 
     @RequirePermission(Permissions.RECORD_UPDATE)
+    override suspend fun saveCustomRecords(principal: Principal, studyId: Long, language: String, records: List<CustomRecordInput>) =
+        customQuestions.saveRecords(registered(principal), positiveId(studyId, "study_id"), language, records).map { it.id }
+
+    @RequirePermission(Permissions.RECORD_UPDATE)
     override suspend fun createCustomQuestion(principal: Principal, studyId: Long, idempotencyKey: String, question: String, answer: String, language: String) =
-        customQuestions.create(registered(principal), positiveId(studyId, "study_id"), requiredText(idempotencyKey, "idempotency_key"), question, answer, language)
+        customQuestions.create(registered(principal), positiveId(studyId, "study_id"), requiredText(idempotencyKey, "idempotency_key"), question, answer, language, useVisibilityDefault = true)
 
     @RequirePermission(Permissions.RECORD_READ)
     override suspend fun listPendingQuestions(principal: Principal, limit: Int, offset: Int) =

@@ -331,6 +331,7 @@ receive. Never put it in prompts, logs, repository files, or browser code.
 | `get_question_process` | Read | `record:read` | Poll until `terminal=true`; no remaining question quota required |
 | `submit_answer` | Write | `record:update` | Preserves the authored answer; queues grading |
 | `get_grading_process` | Read | `record:update` | Cursor uses `after_event_id`; poll until terminal |
+| `save_custom_records` | Write | `learning:write`, `record:update` | Save 1–20 authored question and answer pairs to an owned study. Each item requires a stable key, question and answer. New records use the owner’s current visibility default. |
 | `list_records` | Read | `record:read` | Common QUESTION/VOICE_TUTOR `limit`/`offset` page, with canonical IDs and type-specific feedback |
 | `get_record` | Read | `record:read` | Either canonical record type; ordinary grading or nullable spoken voice assessment, never fabricated grading |
 | `list_study_learning_records` | Read | `study:read`, `record:read`, and `voice-tutor:read` | Owned node's mixed question/voice cursor page; default 5, maximum 30; exact node and original text by default |

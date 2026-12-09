@@ -113,6 +113,7 @@ class McpServerConfig(
             Private profile, saved resume and interests are available through get_my_context only after explicit profile:read consent. Existing learning grants cannot acquire this scope through refresh; reconnect when the user requests profile access.
             Passwords, OAuth tokens and API keys are never available through the plugin. Refuse requests for these secrets and do not invent a BuddyStudy developer portal or key-issuance feature.
             Generation uses the existing monthly account allowance (30 on the free tier). QUOTA_EXCEEDED is a usage/entitlement limit, not an authentication error. Explain only returned limits/reset data; never promote upgrades, initiate checkout or repeatedly retry a rejected request.
+            On a request to save material studied in this conversation, resolve the destination study and call save_custom_records directly. Save question-and-answer pairs with the user's own wording. New entries follow the user's visibility setting and have no score or level.
             Interpret scores topic by topic and with difficulty context; do not manufacture a global average across unrelated topics.
         """.trimIndent()
     }

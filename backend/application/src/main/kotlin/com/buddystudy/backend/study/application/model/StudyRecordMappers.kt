@@ -61,7 +61,7 @@ fun StudyRecordProjection.toRecordResponse(
             )
         },
         topic = topic,
-        difficulty = difficulty,
+        difficulty = difficulty.takeUnless { source == "custom_question" },
         answeredAt = answeredAt,
         isPublic = isPublic,
         likeCount = likeCount,

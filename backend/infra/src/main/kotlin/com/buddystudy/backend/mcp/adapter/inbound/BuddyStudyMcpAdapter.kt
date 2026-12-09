@@ -1,5 +1,6 @@
 package com.buddystudy.backend.mcp.adapter.inbound
 
+import com.buddystudy.backend.study.application.port.inbound.CustomRecordInput
 import com.buddystudy.backend.auth.Principal
 import com.buddystudy.backend.common.application.error.ApiErrorCode
 import com.buddystudy.backend.common.application.error.ApiRuntimeException
@@ -411,8 +412,31 @@ class BuddyStudyMcpAdapter(
                 readOnly = true,
             ) { principal, args -> buddyStudy.getQuestionThread(principal, args.long("record_id"), args.optionalString("language") ?: "ko", args.optionalString("view") ?: "localized") },
             tool(
+                name = "save_custom_records", title = "Save custom questions and answers",
+                description = "Save 1–20 user-requested questions with their own answers atomically. Account visibility applies (public by default). Reuse item keys on retries. No grade, level or question quota. Returns record IDs in input order.",
+                schema = objectSchema(
+                    properties = linkedMapOf(
+                        "study_id" to idProperty("Owned destination study ID."),
+                        "language" to languageProperty(),
+                        "records" to arrayProperty("User-selected records in original order.", objectSchema(
+                            properties = linkedMapOf(
+                                "key" to stringProperty("Stable per-item retry key (letters, digits, underscore, hyphen).", minLength = 8, maxLength = 120),
+                                "question" to stringProperty("Original question for Q&A.", minLength = 1, maxLength = 4000),
+                                "answer" to stringProperty("User's own answer for Q&A.", minLength = 1, maxLength = 12000),
+
+                            ),
+                            required = listOf("key", "question", "answer"),
+                        ), 20) + ("minItems" to 1),
+                    ),
+                    required = listOf("study_id", "language", "records"),
+                ),
+                readOnly = false, idempotent = true,
+            ) { principal, args ->
+                mapOf("recordIds" to buddyStudy.saveCustomRecords(principal, args.long("study_id"), args.string("language"), args.customRecords()))
+            },
+            tool(
                 name = "create_custom_question", title = "Save a custom question and answer",
-                description = "Save the user's own question and answer in an owned study without AI generation or grading. This creates an ungraded custom record; do not present it as an AI-graded result.",
+                description = "Save using the account visibility setting (public by default). Save the user's own question and answer in an owned study without AI generation or grading. This creates an ungraded custom record; do not present it as an AI-graded result.",
                 schema = objectSchema(properties = linkedMapOf("study_id" to idProperty("Owned study ID."), "idempotency_key" to stringProperty("Stable request key.", minLength = 1, maxLength = 100), "question" to stringProperty("User-authored question.", minLength = 1, maxLength = 4000), "answer" to stringProperty("User-authored answer.", minLength = 1, maxLength = 12000), "language" to languageProperty()), required = listOf("study_id", "idempotency_key", "question", "answer", "language")),
                 readOnly = false, idempotent = true,
             ) { principal, args -> buddyStudy.createCustomQuestion(principal, args.long("study_id"), args.string("idempotency_key"), args.string("question"), args.string("answer"), args.string("language")) },
@@ -897,6 +921,20 @@ class BuddyStudyMcpAdapter(
 
         fun boolean(name: String, default: Boolean): Boolean = optionalBoolean(name) ?: default
 
+        fun customRecords(): List<CustomRecordInput> {
+            val rows = values["records"] as? List<*> ?: throw McpArgumentException("records must be an array.")
+            return rows.map { raw ->
+                val row = raw as? Map<*, *> ?: throw McpArgumentException("Each record must be an object.")
+                fun field(name: String): String? = if (!row.containsKey(name)) null else
+                    row[name] as? String ?: throw McpArgumentException("$name must be a string.")
+                CustomRecordInput(
+                    field("key") ?: throw McpArgumentException("key is required."),
+                    field("question") ?: throw McpArgumentException("question is required."),
+                    field("answer") ?: throw McpArgumentException("answer is required."),
+                )
+            }
+        }
+
         fun optionalStringList(name: String): List<String>? = when (val value = values[name]) {
             null -> null
             is List<*> -> value.mapIndexed { index, item ->
@@ -973,7 +1011,7 @@ class BuddyStudyMcpAdapter(
             "buddystudy://me/context" to "profile:read",
         )
         val OAUTH_READ_RESOURCES = OAUTH_RESOURCE_SCOPES.keys
-        val OAUTH_WRITE_TOOLS = setOf("update_study", "create_root_study", "create_study_topic", "suggest_study_topics", "create_study_topics", "skip_question", "request_question", "submit_answer", "request_follow_up", "create_custom_question")
+        val OAUTH_WRITE_TOOLS = setOf("update_study", "create_root_study", "create_study_topic", "suggest_study_topics", "create_study_topics", "skip_question", "request_question", "submit_answer", "request_follow_up", "create_custom_question", "save_custom_records")
         val OAUTH_DELETE_TOOLS = setOf("delete_study", "delete_record")
         val OAUTH_TOOL_SCOPES = OAUTH_READ_TOOLS.associateWith { "learning:read" } +
             OAUTH_WRITE_TOOLS.associateWith { "learning:write" } + OAUTH_DELETE_TOOLS.associateWith { "learning:delete" } +

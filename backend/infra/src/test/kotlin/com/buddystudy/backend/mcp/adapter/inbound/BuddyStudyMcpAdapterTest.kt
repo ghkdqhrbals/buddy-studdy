@@ -3,6 +3,7 @@ package com.buddystudy.backend.mcp.adapter.inbound
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
+import com.buddystudy.backend.study.application.port.inbound.CustomRecordInput
 import com.buddystudy.backend.auth.Principal
 import com.buddystudy.backend.common.application.error.ApiErrorCode
 import com.buddystudy.backend.common.application.error.ApiException
@@ -71,7 +72,7 @@ class BuddyStudyMcpAdapterTest {
 
         assertThat(tools.map { it.tool().name() })
             .containsExactlyElementsOf(expected.map(ToolContract::name))
-        assertThat(tools).hasSize(29)
+        assertThat(tools).hasSize(30)
 
         tools.zip(expected).forEach { (specification, contract) ->
             val tool = specification.tool()
@@ -93,6 +94,25 @@ class BuddyStudyMcpAdapterTest {
                 .describedAs("openWorldHint for ${contract.name}")
                 .isEqualTo(contract.openWorld)
         }
+    }
+
+    @Test
+    fun `custom records handler forwards question and answer pairs in order`() {
+        val calls = mutableListOf<List<Any?>>()
+        val adapter = adapter(proxyUseCase { method, args ->
+            assertThat(method).isEqualTo("saveCustomRecords")
+            calls += args.dropLast(1)
+            listOf("41", "42")
+        })
+        val args = mapOf("study_id" to 8L, "language" to "ko", "records" to listOf(
+            mapOf("key" to "import-01", "question" to "인덱스?", "answer" to "내 답변"),
+            mapOf("key" to "import-02", "question" to "트리?", "answer" to "내 설명"),
+        ))
+        assertThat(call(adapter, "save_custom_records", args, authenticatedContext).isError()).isFalse()
+        assertThat(calls).containsExactly(listOf(principal, 8L, "ko", listOf(
+            CustomRecordInput("import-01", "인덱스?", "내 답변"),
+            CustomRecordInput("import-02", question = "트리?", answer = "내 설명"),
+        )))
     }
 
     @Test
@@ -1283,6 +1303,26 @@ class BuddyStudyMcpAdapterTest {
             name = "get_question_thread",
             schema = objectSchema(properties = linkedMapOf("record_id" to idProperty("Owned record ID."), "language" to languageProperty(), "view" to viewProperty()), required = listOf("record_id")),
             readOnly = true,
+        ),
+        ToolContract(
+            name = "save_custom_records",
+            schema = objectSchema(
+                    properties = linkedMapOf(
+                        "study_id" to idProperty("Owned destination study ID."),
+                        "language" to languageProperty(),
+                        "records" to arrayProperty("User-selected records in original order.", objectSchema(
+                            properties = linkedMapOf(
+                                "key" to stringProperty("Stable per-item retry key (letters, digits, underscore, hyphen).", minLength = 8, maxLength = 120),
+                                "question" to stringProperty("Original question for Q&A.", minLength = 1, maxLength = 4000),
+                                "answer" to stringProperty("User's own answer for Q&A.", minLength = 1, maxLength = 12000),
+
+                            ),
+                            required = listOf("key", "question", "answer"),
+                        ), 20) + ("minItems" to 1),
+                    ),
+                    required = listOf("study_id", "language", "records"),
+                ),
+            readOnly = false, idempotent = true,
         ),
         ToolContract(
             name = "create_custom_question",
