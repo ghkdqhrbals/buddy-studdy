@@ -11,13 +11,16 @@ import com.buddystudy.backend.study.application.model.TranslationViewMode
 import com.buddystudy.backend.study.application.model.toRecordResponse
 import com.buddystudy.backend.study.application.port.inbound.CustomRecordInput
 import com.buddystudy.backend.study.application.port.inbound.CreateCustomQuestionUseCase
+import com.buddystudy.backend.study.application.port.inbound.UpdateCustomQuestionUseCase
 import com.buddystudy.backend.study.application.port.outbound.CustomQuestionReceipt
 import com.buddystudy.backend.study.application.port.outbound.CustomQuestionRequestPort
 import com.buddystudy.backend.study.application.port.outbound.QuestionPort
+import com.buddystudy.backend.study.application.port.outbound.QuestionStatsPort
 import com.buddystudy.backend.study.application.port.outbound.StudyPort
 import com.buddystudy.common.domain.SupportedLanguage
 import com.buddystudy.study.domain.entity.QuestionEntity
 import com.buddystudy.study.domain.entity.QuestionSource
+import com.buddystudy.study.domain.entity.QuestionStatsEntity
 import com.buddystudy.study.domain.entity.QuestionStatus
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
@@ -30,7 +33,32 @@ class CustomQuestionService(
     private val studies: StudyPort,
     private val questions: QuestionPort,
     private val requests: CustomQuestionRequestPort,
-) : CreateCustomQuestionUseCase {
+    private val stats: QuestionStatsPort,
+) : CreateCustomQuestionUseCase, UpdateCustomQuestionUseCase {
+    @Transactional
+    @RequirePermission(Permissions.RECORD_UPDATE)
+    override suspend fun update(principal: Principal, recordId: Long, question: String, answer: String): StudyRecordResponse {
+        if (!validText(question, answer)) {
+            throw ApiException(HttpStatus.UNPROCESSABLE_ENTITY, ApiErrorCode.VALIDATION_ERROR, "Invalid question or answer.")
+        }
+        val record = questions.lockByIdAndUserIdAndDeletedAtIsNull(recordId, principal.userId) ?: missing()
+        if (record.source != QuestionSource.CUSTOM_QUESTION) {
+            throw ApiException(HttpStatus.CONFLICT, ApiErrorCode.VALIDATION_ERROR, "Only user-written records can be edited.")
+        }
+        val questionText = question.trim()
+        val answerText = answer.trim()
+        if (record.question != questionText || record.answer != answerText) {
+            record.question = questionText
+            record.answer = answerText
+            record.updatedAt = Instant.now()
+            questions.save(record)
+        }
+        return response(record, stats.findById(record.id))
+    }
+
+    private fun validText(question: String, answer: String) =
+        question.isNotBlank() && question.length <= 4_000 && answer.isNotBlank() && answer.length <= 12_000
+
     @Transactional(isolation = Isolation.READ_COMMITTED)
     @RequirePermission(Permissions.RECORD_UPDATE)
     override suspend fun create(
@@ -44,8 +72,7 @@ class CustomQuestionService(
     ): StudyRecordResponse {
         val questionText = question.trim()
         val answerText = answer.trim()
-        if (!KEY.matches(idempotencyKey) || questionText.isBlank() || questionText.length > 4_000 ||
-            answerText.isBlank() || answerText.length > 12_000 || language !in setOf("ko", "en", "ja")
+        if (!KEY.matches(idempotencyKey) || !validText(question, answer) || language !in setOf("ko", "en", "ja")
         ) {
             throw ApiException(HttpStatus.UNPROCESSABLE_ENTITY, ApiErrorCode.VALIDATION_ERROR, "Provide a question (1–4000 characters), answer (1–12000 characters), language (ko, en, ja), and valid Idempotency-Key.")
         }
@@ -89,7 +116,10 @@ class CustomQuestionService(
         return records.map { create(principal, studyId, it.key, it.question, it.answer, language, useVisibilityDefault = true) }
     }
 
-    private fun response(question: QuestionEntity) = question.toStudyRecord().toProjection().toRecordResponse(
+    private fun response(
+        question: QuestionEntity,
+        engagement: QuestionStatsEntity? = null,
+    ) = question.toStudyRecord(engagement).toProjection().toRecordResponse(
         viewMode = TranslationViewMode.ORIGINAL, questionTranslationPending = false,
         answerTranslationPending = false, aiResponseTranslationPending = false, answerAuthorOriginal = true,
     )

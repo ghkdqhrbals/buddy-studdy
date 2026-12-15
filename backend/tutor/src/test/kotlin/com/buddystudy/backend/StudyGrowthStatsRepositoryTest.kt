@@ -1,6 +1,10 @@
 package com.buddystudy.backend
 
+import com.buddystudy.backend.auth.application.port.inbound.RegisterDeviceCommand
+import com.buddystudy.backend.auth.application.service.LoginService
 import com.buddystudy.backend.stats.application.port.outbound.StudyGrowthStatsPort
+import com.buddystudy.backend.study.adapter.outbound.persistence.StudyRepository
+import com.buddystudy.study.domain.entity.StudyEntity
 import kotlinx.coroutines.reactive.awaitSingle
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
@@ -10,7 +14,6 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.r2dbc.core.DatabaseClient
 import org.springframework.test.context.TestPropertySource
 import java.time.Instant
-import java.util.UUID
 
 @SpringBootTest
 @TestPropertySource(
@@ -23,18 +26,24 @@ import java.util.UUID
     ],
 )
 class StudyGrowthStatsRepositoryTest : MySqlIntegrationTestSupport() {
+    @Autowired lateinit var login: LoginService
+    @Autowired lateinit var studies: StudyRepository
     @Autowired lateinit var growthStats: StudyGrowthStatsPort
     @Autowired lateinit var databaseClient: DatabaseClient
 
     @Test
     fun `period query keeps generated questions for completion and marks only graded answers completed`(): Unit =
         runBlocking {
-            val userId = System.nanoTime()
-            val deviceId = "growth-${UUID.randomUUID()}"
+            val registered = login.register(RegisterDeviceCommand(apnsToken = "", language = "ko"))
+            val deviceId = registered.deviceId
+            val userId = login.authenticateDevice(deviceId, registered.clientSecret).userId
+            val (graded, pending, outsidePeriod) = listOf("Graded", "Pending", "Outside period").map { topic ->
+                studies.save(StudyEntity(userId = userId, deviceId = deviceId, topic = topic)).id
+            }
             insertQuestion(
                 deviceId = deviceId,
                 userId = userId,
-                studyId = 501,
+                studyId = graded,
                 createdAt = Instant.parse("2035-01-02T00:00:00Z"),
                 answeredAt = Instant.parse("2035-01-03T00:00:00Z"),
                 score = 84,
@@ -42,13 +51,13 @@ class StudyGrowthStatsRepositoryTest : MySqlIntegrationTestSupport() {
             insertQuestion(
                 deviceId = deviceId,
                 userId = userId,
-                studyId = 502,
+                studyId = pending,
                 createdAt = Instant.parse("2035-01-04T00:00:00Z"),
             )
             insertQuestion(
                 deviceId = deviceId,
                 userId = userId,
-                studyId = 503,
+                studyId = outsidePeriod,
                 createdAt = Instant.parse("2034-12-01T00:00:00Z"),
             )
 
@@ -58,10 +67,10 @@ class StudyGrowthStatsRepositoryTest : MySqlIntegrationTestSupport() {
                 endAt = Instant.parse("2035-02-01T00:00:00Z"),
             )
 
-            assertThat(records.map { it.studyId }).containsExactly(501, 502)
-            assertThat(records.single { it.studyId == 501L }.completed).isTrue()
-            assertThat(records.single { it.studyId == 501L }.score).isEqualTo(84)
-            assertThat(records.single { it.studyId == 502L }.completed).isFalse()
+            assertThat(records.map { it.studyId }).containsExactly(graded, pending)
+            assertThat(records.single { it.studyId == graded }.completed).isTrue()
+            assertThat(records.single { it.studyId == graded }.score).isEqualTo(84)
+            assertThat(records.single { it.studyId == pending }.completed).isFalse()
         }
 
     private suspend fun insertQuestion(

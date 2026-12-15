@@ -14,7 +14,7 @@ import java.util.UUID
 
 class SupplementaryQuestionMigrationIntegrationTest {
     @Test
-    fun `V121 and V122 preserve deployed voice and ordinary records while enforcing supplementary shapes`() {
+    fun `supplementary migrations preserve deployed records and V130 allows only ungraded custom publication`() {
         val localPort = System.getenv("BUDDYSTUDY_TEST_MYSQL_PORT")?.toInt()?.also {
             require(it in 1024..65535 && it != 3306)
         }
@@ -63,6 +63,21 @@ class SupplementaryQuestionMigrationIntegrationTest {
                 assertThatThrownBy { connection.execute("update questions set source = 'manual' where id = $voice") }
                     .isInstanceOf(SQLException::class.java)
                 assertThat(connection.execute("update questions set score = 83 where id = $original")).isEqualTo(1)
+
+                migrate("129")
+                assertThat(migrate("130").migrationsExecuted).isEqualTo(1)
+                connection.createStatement().use { statement ->
+                    statement.executeQuery("select is_public, score from questions where id = $custom").use { row ->
+                        assertThat(row.next()).isTrue()
+                        assertThat(row.getBoolean("is_public")).isFalse()
+                        assertThat(row.getObject("score")).isNull()
+                    }
+                }
+                assertThat(connection.execute("update questions set is_public = true where id = $custom")).isEqualTo(1)
+                assertThatThrownBy { connection.execute("update questions set score = 1 where id = $custom") }
+                    .isInstanceOf(SQLException::class.java)
+                assertThatThrownBy { connection.execute("update questions set is_public = true where id = $followUp") }
+                    .isInstanceOf(SQLException::class.java)
             }
         } finally {
             if (localPort != null) DriverManager.getConnection(adminUrl, user, password).use {

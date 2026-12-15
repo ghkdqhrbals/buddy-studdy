@@ -10,6 +10,7 @@ import com.buddystudy.backend.stats.application.model.StatsResponse
 import com.buddystudy.backend.study.application.model.StudyPageResponse
 import com.buddystudy.backend.study.application.model.QuestionThreadResponse
 import com.buddystudy.backend.study.adapter.inbound.web.CustomQuestionRequest
+import com.buddystudy.backend.study.adapter.inbound.web.UpdateCustomQuestionRequest
 import com.buddystudy.backend.study.application.port.outbound.AiCriterionAssessment
 import com.buddystudy.backend.study.application.port.outbound.AiGradingAssessment
 import com.buddystudy.backend.study.application.port.outbound.AiGradingCriterion
@@ -103,16 +104,18 @@ class ApplicationRuntimeHintsTest {
     fun `registers custom question request for native JSON deserialization`() {
         val hints = RuntimeHints()
         ApplicationRuntimeHints().registerHints(hints, javaClass.classLoader)
-        assertThat(
-            RuntimeHintsPredicates.reflection()
-                .onType(CustomQuestionRequest::class.java)
-                .withMemberCategories(
-                    MemberCategory.INVOKE_DECLARED_CONSTRUCTORS,
-                    MemberCategory.DECLARED_FIELDS,
-                    MemberCategory.INVOKE_PUBLIC_METHODS,
-                )
-                .test(hints),
-        ).isTrue()
+        listOf(CustomQuestionRequest::class.java, UpdateCustomQuestionRequest::class.java).forEach { requestType ->
+            assertThat(
+                RuntimeHintsPredicates.reflection()
+                    .onType(requestType)
+                    .withMemberCategories(
+                        MemberCategory.INVOKE_DECLARED_CONSTRUCTORS,
+                        MemberCategory.DECLARED_FIELDS,
+                        MemberCategory.INVOKE_PUBLIC_METHODS,
+                    )
+                    .test(hints),
+            ).isTrue()
+        }
     }
 
     @Test

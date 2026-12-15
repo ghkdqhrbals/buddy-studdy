@@ -5,6 +5,7 @@ import com.buddystudy.backend.common.application.error.ApiException
 import com.buddystudy.backend.study.application.port.outbound.CustomQuestionReceipt
 import com.buddystudy.backend.study.application.port.outbound.CustomQuestionRequestPort
 import com.buddystudy.backend.study.application.port.outbound.QuestionPort
+import com.buddystudy.backend.study.application.port.outbound.QuestionStatsPort
 import com.buddystudy.backend.study.application.port.outbound.StudyPort
 import com.buddystudy.backend.study.application.service.CustomQuestionService
 import com.buddystudy.study.domain.entity.QuestionEntity
@@ -22,7 +23,7 @@ class CustomQuestionServiceTest {
     private val studies = Mockito.mock(StudyPort::class.java)
     private val questions = QuestionStore()
     private val receipts = ReceiptStore()
-    private val service = CustomQuestionService(studies, questions, receipts)
+    private val service = CustomQuestionService(studies, questions, receipts, Mockito.mock(QuestionStatsPort::class.java))
     private val owner = Principal(7, "device", 1, false)
 
     @Test
@@ -68,6 +69,42 @@ class CustomQuestionServiceTest {
         assertThat(receipts.rows).isEmpty()
     }
 
+    @Test
+    fun `edit preserves identity publication original time and receipt without grading`(): Unit = runBlocking {
+        Mockito.`when`(studies.findByIdAndUserId(10, 7)).thenReturn(StudyEntity(id = 10, userId = 7, topic = "Swift"))
+        val original = service.create(owner, 10, "custom-edit", "Old", "Answer", "en", true)
+        val id = questions.rows.keys.single()
+        val result = service.update(owner, id, " New ", " Revised ")
+        assertThat(result.id).isEqualTo(original.id)
+        assertThat(result.question.createdAt).isEqualTo(original.question.createdAt)
+        assertThat(result.answeredAt).isEqualTo(original.answeredAt)
+        assertThat(result.isPublic).isTrue()
+        assertThat(result.gradingResult).isNull()
+        assertThat(result.difficulty).isNull()
+        assertThat(result.question.question).isEqualTo("New")
+        assertThat(result.answer).isEqualTo("Revised")
+        service.update(owner, id, "New", "Revised")
+        assertThat(service.create(owner, 10, "custom-edit", "Old", "Answer", "en", true).answer).isEqualTo("Revised")
+        assertThat(questions.saveCalls).isEqualTo(2)
+        assertThat(questions.rows).hasSize(1)
+    }
+
+    @Test
+    fun `only live authored records of the caller accept valid edits`(): Unit = runBlocking {
+        val record = QuestionEntity(id = 1, userId = 7, question = "Original", source = QuestionSource.CUSTOM_QUESTION)
+        questions.rows[1] = record
+        assertThrows<ApiException> { service.update(owner.copy(userId = 8), 1, "Q", "A") }
+        assertThrows<ApiException> { service.update(owner, 1, " ", "A") }
+        assertThrows<ApiException> { service.update(owner, 1, "Q", "A".repeat(12001)) }
+        record.deletedAt = Instant.now()
+        assertThrows<ApiException> { service.update(owner, 1, "Q", "A") }
+        record.deletedAt = null
+        record.source = QuestionSource.SCHEDULED
+        assertThrows<ApiException> { service.update(owner, 1, "Q", "A") }
+        assertThat(record.question).isEqualTo("Original")
+        assertThat(questions.saveCalls).isZero()
+    }
+
     private class QuestionStore : QuestionPort by Mockito.mock(QuestionPort::class.java) {
         val rows = mutableMapOf<Long, QuestionEntity>()
         var saveCalls = 0
@@ -77,6 +114,9 @@ class CustomQuestionServiceTest {
             rows[entity.id] = entity
             return entity
         }
+        override suspend fun lockByIdAndUserIdAndDeletedAtIsNull(id: Long, userId: Long) =
+            findByIdAndUserIdAndDeletedAtIsNull(id, userId)
+
         override suspend fun findByIdAndUserIdAndDeletedAtIsNull(id: Long, userId: Long) =
             rows[id]?.takeIf { it.userId == userId && it.deletedAt == null }
     }

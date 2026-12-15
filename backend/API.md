@@ -1227,12 +1227,25 @@ IDs, or cursors use the standard validation error shape.
 ```http
 GET /api/v1/records?limit=30&offset=0
 GET /api/v1/records/{recordId}
+PATCH /api/v1/records/{recordId}/custom-question
 PATCH /api/v1/records/{recordId}/answer
 POST /api/v1/records/{recordId}/answer
 POST /api/v1/records/{recordId}/skip
 DELETE /api/v1/records/{recordId}
 DELETE /api/v1/records
 ```
+
+Use `POST /api/v1/studies/{studyId}/custom-questions` with an `Idempotency-Key` header and
+`{"question":"My question","answer":"My answer","language":"en","useVisibilityDefault":true}`.
+The profile field `customQuestionsPublicByDefault` starts as true and only applies to new records.
+Clients that omit `useVisibilityDefault` retain private saves. These records have null
+`gradingResult` and `difficulty`. Retrying the original request returns the same record.
+
+`PATCH .../custom-question` accepts `{"question":"Revised question","answer":"Revised answer"}`.
+Both fields are required and nonblank. Only the owner can edit a live `custom_question`.
+The response contains the updated record with the same ID, study, visibility, creation time and engagement.
+Editing does not trigger grading or consume quota. Missing, deleted or other users’ records return 404.
+Other record types return 409.
 
 Study record `id` values are database-generated autoincrement IDs returned as strings for client compatibility.
 `PATCH .../answer` saves an answer draft without grading. `POST .../answer` grades the answer using the device's stored OpenAI API key and persists the score, feedback, and explanation. Delete endpoints immediately remove the target records and related report/public-question references.

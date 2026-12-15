@@ -47,10 +47,13 @@ class PushCampaignMigrationUpgradeIntegrationTest {
             assertThat(rejected.validationSuccessful).isFalse()
             assertThat(rejected.invalidMigrations.map { it.version }).contains("123")
 
-            val corrected = configured("classpath:db/migration-mysql").load()
+            val corrected = configured("classpath:db/migration-mysql")
+                .target(MigrationVersion.fromVersion("124")).load()
             assertThat(corrected.migrate().migrationsExecuted).isEqualTo(1)
-            assertThat(corrected.validateWithResult().validationSuccessful).isTrue()
             assertThat(corrected.info().current().version.toString()).isEqualTo("124")
+            val latest = configured("classpath:db/migration-mysql").load()
+            latest.migrate()
+            assertThat(latest.validateWithResult().validationSuccessful).isTrue()
             DriverManager.getConnection(url, user, password).use { connection ->
                 connection.createStatement().use { statement ->
                     statement.executeQuery("select description from flyway_schema_history where version = '123'").use {

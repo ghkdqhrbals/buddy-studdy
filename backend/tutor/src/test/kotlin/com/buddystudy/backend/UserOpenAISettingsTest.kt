@@ -16,6 +16,7 @@ import com.buddystudy.backend.study.adapter.outbound.persistence.QuestionReposit
 import com.buddystudy.backend.study.adapter.outbound.persistence.StudyRepository
 import com.buddystudy.common.domain.SupportedLanguage
 import com.buddystudy.study.domain.entity.QuestionEntity
+import com.buddystudy.study.domain.entity.StudyEntity
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -29,6 +30,7 @@ import org.springframework.test.context.TestPropertySource
         "buddystudy.streams.enabled=false",
         "buddystudy.crypto.master-key=test-master-key",
         "buddystudy.auth.jwt-secret=test-jwt-secret",
+        "buddystudy.openai.user-content-api-key=test-only-server-key",
     ]
 )
 class UserOpenAISettingsTest : MySqlIntegrationTestSupport() {
@@ -51,6 +53,7 @@ class UserOpenAISettingsTest : MySqlIntegrationTestSupport() {
             anonymous = principal.anonymous,
         )
 
+        studies.save(StudyEntity(deviceId = principal.deviceId, userId = principal.userId, topic = "SwiftUI", openaiModel = "gpt-5.2"))
         settings.upsertSchedule(
             principal,
             ScheduleCommand(
@@ -82,6 +85,9 @@ class UserOpenAISettingsTest : MySqlIntegrationTestSupport() {
         val registered = login.register(RegisterDeviceCommand(apnsToken = "", language = "ko"))
         val principal = login.authenticateDevice(registered.deviceId, registered.clientSecret)
 
+        listOf("Kotlin", "SwiftUI").forEach { topic ->
+            studies.save(StudyEntity(deviceId = principal.deviceId, userId = principal.userId, topic = topic))
+        }
         settings.upsertSchedule(
             principal,
             ScheduleCommand(

@@ -3,6 +3,10 @@ package com.buddystudy.backend
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.reactive.awaitSingle
 
+import com.buddystudy.backend.auth.Principal
+import com.buddystudy.backend.common.application.error.ApiException
+import com.buddystudy.backend.study.application.port.inbound.CreateCustomQuestionUseCase
+import com.buddystudy.backend.study.application.port.inbound.CustomRecordInput
 import com.buddystudy.backend.auth.adapter.outbound.persistence.UserRepository
 import com.buddystudy.backend.auth.application.permission.Roles
 import com.buddystudy.backend.auth.application.port.outbound.RoleAssignmentPort
@@ -65,6 +69,7 @@ import java.time.Instant
 )
 class StudyApiIntegrationTest : MySqlIntegrationTestSupport() {
     @Autowired lateinit var mapper: ObjectMapper
+    @Autowired lateinit var customQuestions: CreateCustomQuestionUseCase
     @Autowired lateinit var studies: StudyRepository
     @Autowired lateinit var questions: QuestionRepository
     @Autowired lateinit var stats: QuestionStatsPort
@@ -937,6 +942,57 @@ class StudyApiIntegrationTest : MySqlIntegrationTestSupport() {
         val replay = save("custom-default-public")
         assertThat(replay["id"].asText()).isEqualTo(originalId)
         assertThat(replay["public"].asBoolean()).isTrue()
+    }
+
+    @Test
+    fun `custom question batches roll back invalid items and preserve order on retry`(): Unit = runBlocking {
+        val owner = registerActiveUser("custom-batch")
+        val study = createStudy(owner, "Batch")
+        val principal = Principal(study.userId, owner.deviceId, 1, false)
+        val first = CustomRecordInput("custom-batch-1", "First?", "One")
+        val second = CustomRecordInput("custom-batch-2", "Second?", "Two")
+        suspend fun save(vararg records: CustomRecordInput) =
+            customQuestions.saveRecords(principal, study.id, "en", records.toList())
+
+        val failure = runCatching { save(first, second.copy(answer = " ")) }.exceptionOrNull()
+        assertThat(failure).isInstanceOf(ApiException::class.java)
+        val count = databaseClient.sql("select count(*) as total from questions where study_id = :studyId and source = 'custom_question'")
+            .bind("studyId", study.id)
+            .map { row, _ -> (row.get("total") as Number).toLong() }.one().awaitSingle()
+        assertThat(count).isZero()
+        val saved = save(first, second)
+        assertThat(saved.map { it.answer }).containsExactly("One", "Two")
+        assertThat(saved.all { it.isPublic && it.gradingResult == null && it.difficulty == null }).isTrue()
+        assertThat(save(first, second).map { it.id }).isEqualTo(saved.map { it.id })
+    }
+
+    @Test
+    fun `custom question edits preserve the public record and enforce ownership and source`(): Unit = runBlocking {
+        val owner = registerActiveUser("custom-edit-owner")
+        val other = registerActiveUser("custom-edit-other")
+        val study = createStudy(owner, "Editing")
+        val created = postJson("/api/v1/studies/${study.id}/custom-questions",
+            """{"question":"Original","answer":"First","language":"en","useVisibilityDefault":true}""",
+            owner.accessToken, owner.deviceId, owner.clientSecret, "custom-edit-key").json()
+        val id = created["id"].asLong()
+        stats.save(QuestionStatsEntity(questionId = id, likeCount = 2, commentCount = 1, viewCount = 5))
+        val path = "/api/v1/records/$id/custom-question"
+        val body = """{"question":"Revised question","answer":"Updated answer"}"""
+        fun edit() = request("PATCH", path, body, owner.accessToken, owner.deviceId, owner.clientSecret)
+        assertThat(request("PATCH", path, body, other.accessToken, other.deviceId, other.clientSecret).statusCode()).isEqualTo(404)
+        assertThat(request("PATCH", path, """{"question":"Q","answer":" "}""", owner.accessToken, owner.deviceId, owner.clientSecret).statusCode()).isIn(400, 422)
+        val changed = edit().also { assertThat(it.statusCode()).describedAs(it.body()).isEqualTo(200) }.json()
+        assertThat(changed["id"].asLong()).isEqualTo(id)
+        assertThat(changed["public"].asBoolean()).isTrue()
+        assertThat(changed["commentCount"].asInt()).isEqualTo(1)
+        assertThat(changed["likeCount"].asInt()).isEqualTo(2)
+        assertThat(changed["question"]["question"].asText()).isEqualTo("Revised question")
+        assertThat(get("/api/v1/public/questions/$id?language=en").json()["answer"].asText()).isEqualTo("Updated answer")
+        val graded = questions.save(gradedQuestion(owner.deviceId, study.userId, study.id, study.topic, "AI", Instant.now()))
+        assertThat(request("PATCH", "/api/v1/records/${graded.id}/custom-question", body,
+            owner.accessToken, owner.deviceId, owner.clientSecret).statusCode()).isEqualTo(409)
+        assertThat(delete("/api/v1/records/$id", owner).statusCode()).isEqualTo(204)
+        assertThat(edit().statusCode()).isEqualTo(404)
     }
 
     @Test
