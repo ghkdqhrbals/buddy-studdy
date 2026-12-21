@@ -430,7 +430,7 @@ class BuddyStudyMcpAdapter(
                     ),
                     required = listOf("study_id", "language", "records"),
                 ),
-                readOnly = false, idempotent = true,
+                readOnly = false, idempotent = true, openWorld = true,
             ) { principal, args ->
                 mapOf("recordIds" to buddyStudy.saveCustomRecords(principal, args.long("study_id"), args.string("language"), args.customRecords()))
             },
@@ -438,7 +438,7 @@ class BuddyStudyMcpAdapter(
                 name = "create_custom_question", title = "Save a custom question and answer",
                 description = "Save using the account visibility setting (public by default). Save the user's own question and answer in an owned study without AI generation or grading. This creates an ungraded custom record; do not present it as an AI-graded result.",
                 schema = objectSchema(properties = linkedMapOf("study_id" to idProperty("Owned study ID."), "idempotency_key" to stringProperty("Stable request key.", minLength = 1, maxLength = 100), "question" to stringProperty("User-authored question.", minLength = 1, maxLength = 4000), "answer" to stringProperty("User-authored answer.", minLength = 1, maxLength = 12000), "language" to languageProperty()), required = listOf("study_id", "idempotency_key", "question", "answer", "language")),
-                readOnly = false, idempotent = true,
+                readOnly = false, idempotent = true, openWorld = true,
             ) { principal, args -> buddyStudy.createCustomQuestion(principal, args.long("study_id"), args.string("idempotency_key"), args.string("question"), args.string("answer"), args.string("language")) },
             tool(
                 name = "list_records",

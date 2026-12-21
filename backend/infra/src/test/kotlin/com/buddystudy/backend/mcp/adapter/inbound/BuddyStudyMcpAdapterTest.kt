@@ -1322,12 +1322,12 @@ class BuddyStudyMcpAdapterTest {
                     ),
                     required = listOf("study_id", "language", "records"),
                 ),
-            readOnly = false, idempotent = true,
+            readOnly = false, idempotent = true, openWorld = true,
         ),
         ToolContract(
             name = "create_custom_question",
             schema = objectSchema(properties = linkedMapOf("study_id" to idProperty("Owned study ID."), "idempotency_key" to stringProperty("Stable request key.", minLength = 1, maxLength = 100), "question" to stringProperty("User-authored question.", minLength = 1, maxLength = 4000), "answer" to stringProperty("User-authored answer.", minLength = 1, maxLength = 12000), "language" to languageProperty()), required = listOf("study_id", "idempotency_key", "question", "answer", "language")),
-            readOnly = false, idempotent = true,
+            readOnly = false, idempotent = true, openWorld = true,
         ),
         ToolContract(
             name = "list_records",
