@@ -677,7 +677,8 @@ protocol RemotePushBackendClientProtocol {
         avatarColorSeed: String?,
         avatarMode: String?,
         avatarConfig: [String: String]?,
-        allowPublicQuestions: Bool?
+        allowPublicQuestions: Bool?,
+        customQuestionsPublicByDefault: Bool?
     ) async throws -> CommunityUserProfile
 
     func withdrawMyProfile(registration: RemotePushRegistration) async throws -> RemotePushRegistration
@@ -761,6 +762,8 @@ protocol RemotePushBackendClientProtocol {
         language: AppLanguage
     ) async throws -> [StudyRecord]
 
+    func updateCustomQuestion(registration: RemotePushRegistration, recordID: String, draft: CustomQuestionDraft) async throws -> StudyRecord
+
     func createCustomQuestion(
         registration: RemotePushRegistration,
         studyID: Int,
@@ -823,6 +826,10 @@ protocol RemotePushBackendClientProtocol {
 }
 
 extension RemotePushBackendClientProtocol {
+    func updateCustomQuestion(registration: RemotePushRegistration, recordID: String, draft: CustomQuestionDraft) async throws -> StudyRecord {
+        throw RemotePushBackendError.invalidResponse
+    }
+
     func createCustomQuestion(registration: RemotePushRegistration, studyID: Int, draft: CustomQuestionDraft) async throws -> StudyRecord {
         throw RemotePushBackendError.invalidResponse
     }
@@ -2688,7 +2695,8 @@ final class RemotePushBackendClient: RemotePushBackendClientProtocol {
         avatarColorSeed: String? = nil,
         avatarMode: String? = nil,
         avatarConfig: [String: String]? = nil,
-        allowPublicQuestions: Bool? = nil
+        allowPublicQuestions: Bool? = nil,
+        customQuestionsPublicByDefault: Bool? = nil
     ) async throws -> CommunityUserProfile {
         var request = authenticatedRequest(
             registration: registration,
@@ -2704,7 +2712,8 @@ final class RemotePushBackendClient: RemotePushBackendClientProtocol {
                 avatarColorSeed: avatarColorSeed,
                 avatarMode: avatarMode,
                 avatarConfig: avatarConfig,
-                allowPublicQuestions: allowPublicQuestions
+                allowPublicQuestions: allowPublicQuestions,
+                customQuestionsPublicByDefault: customQuestionsPublicByDefault
             )
         )
         let data = try await perform(request)
@@ -2984,10 +2993,22 @@ final class RemotePushBackendClient: RemotePushBackendClientProtocol {
         return try decoder.decode(StudyRecord.self, from: await perform(request))
     }
 
+    func updateCustomQuestion(registration: RemotePushRegistration, recordID: String, draft: CustomQuestionDraft) async throws -> StudyRecord {
+        var request = authenticatedRequest(
+            registration: registration,
+            url: endpoint("api", "v1", "records", recordID, "custom-question")
+        )
+        request.httpMethod = "PATCH"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try encoder.encode(["question": draft.question, "answer": draft.answer])
+        return try decoder.decode(StudyRecord.self, from: await perform(request))
+    }
+
     private struct CustomQuestionRequest: Encodable {
         var question: String
         var answer: String
         var language: String
+        var useVisibilityDefault = true
     }
 
     func fetchRecordThread(
@@ -3674,6 +3695,7 @@ final class RemotePushBackendClient: RemotePushBackendClientProtocol {
         var avatarMode: String?
         var avatarConfig: [String: String]?
         var allowPublicQuestions: Bool?
+        var customQuestionsPublicByDefault: Bool?
     }
 
     private struct AvatarUpdateRequest: Encodable {
@@ -5106,6 +5128,8 @@ struct BackendStudyGrowthTrendPoint: Decodable, Equatable, Identifiable {
 }
 
 struct CommunityQuestion: Decodable, Equatable, Identifiable {
+    var isCustomQuestion: Bool { source.lowercased() == "custom_question" }
+
     // Set only by the transport that actually fetched a public question from production.
     // Never decoded from server content or synthesized for development/record fixtures.
     var publicShareURL: URL? = nil
@@ -5325,6 +5349,7 @@ struct CommunityUserProfile: Codable, Equatable, Identifiable {
     var avatarMode: String
     var avatarConfig: [String: String]?
     var allowPublicQuestions: Bool = true
+    var customQuestionsPublicByDefault: Bool = true
     var pageAccess: CommunityPageAccess = .restricted
 
     enum CodingKeys: String, CodingKey {
@@ -5340,6 +5365,7 @@ struct CommunityUserProfile: Codable, Equatable, Identifiable {
         case avatarMode
         case avatarConfig
         case allowPublicQuestions
+        case customQuestionsPublicByDefault
         case pageAccess
     }
 
@@ -5356,6 +5382,7 @@ struct CommunityUserProfile: Codable, Equatable, Identifiable {
         avatarMode: String = "LEGACY",
         avatarConfig: [String: String]? = nil,
         allowPublicQuestions: Bool = true,
+        customQuestionsPublicByDefault: Bool = true,
         pageAccess: CommunityPageAccess = .restricted
     ) {
         self.id = id
@@ -5369,6 +5396,7 @@ struct CommunityUserProfile: Codable, Equatable, Identifiable {
         self.avatarColorSeed = avatarColorSeed
         self.avatarMode = avatarMode
         self.avatarConfig = avatarConfig
+        self.customQuestionsPublicByDefault = customQuestionsPublicByDefault
         self.allowPublicQuestions = allowPublicQuestions
         self.pageAccess = pageAccess
     }
@@ -5387,6 +5415,7 @@ struct CommunityUserProfile: Codable, Equatable, Identifiable {
         avatarMode = try container.decodeIfPresent(String.self, forKey: .avatarMode) ?? "LEGACY"
         avatarConfig = try container.decodeIfPresent([String: String].self, forKey: .avatarConfig)
         pageAccess = try container.decodeIfPresent(CommunityPageAccess.self, forKey: .pageAccess) ?? .restricted
+        customQuestionsPublicByDefault = try container.decodeIfPresent(Bool.self, forKey: .customQuestionsPublicByDefault) ?? true
         allowPublicQuestions = try container.decodeIfPresent(Bool.self, forKey: .allowPublicQuestions)
             ?? pageAccess.publicQuestions
     }

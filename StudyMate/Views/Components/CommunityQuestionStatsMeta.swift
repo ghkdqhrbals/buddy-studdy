@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import MarkdownUI
+#endif
 
 /// Server-owned relative wording, with a date-only fallback for legacy or
 /// differently localized records. No client clock computes relative labels.
@@ -92,15 +95,7 @@ struct CommunityQuestionStatsMeta: View {
     }
 
     private var resultPresentation: CommunityQuestionResultPresentation? {
-        guard question.questionFormat != .multipleChoice || question.multipleChoice?.hasAnswered == true,
-              let score = question.displayScore else {
-            return nil
-        }
-
-        return CommunityQuestionResultPresentation(
-            score: score,
-            difficulty: question.difficultyLevel
-        )
+        CommunityQuestionResultPresentation(question: question)
     }
 
     private func learningResult(_ result: CommunityQuestionResultPresentation) -> some View {
@@ -203,6 +198,13 @@ struct CommunityQuestionResultPresentation: Equatable {
     let score: Int
     let difficulty: Int
 
+    init?(question: CommunityQuestion) {
+        guard !question.isCustomQuestion,
+              question.questionFormat != .multipleChoice || question.multipleChoice?.hasAnswered == true,
+              let score = question.displayScore else { return nil }
+        self.init(score: score, difficulty: question.difficultyLevel)
+    }
+
     init(score: Int, difficulty: Int) {
         self.score = min(max(score, 0), 100)
         self.difficulty = min(max(difficulty, 1), 10)
@@ -236,52 +238,92 @@ struct CommunityQuestionActionPolicy: Equatable {
     }
 }
 
+/// Wrap code within the quiz column so even a long snippet stays readable inside a tappable row.
+struct QuizMarkdownText: View {
+    let markdown: String
+
+    var body: some View {
+        MarkdownMessageText(markdown: markdown)
+            #if os(iOS)
+            .markdownInlineImageProvider(.asset)
+            .markdownBlockStyle(\.codeBlock) { code in
+                code.label
+                    .markdownTextStyle { FontFamilyVariant(.monospaced) }
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            #endif
+            .multilineTextAlignment(.leading)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var quizAnswerKeyTint: Color? = nil
+}
+
 /// Shared by owned study questions and public feed cards; results appear only after an accepted answer.
 struct MultipleChoiceOptionsView: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.quizAnswerKeyTint) private var quizAnswerKeyTint
+    @ScaledMetric(relativeTo: .body) private var reviewFontSize: CGFloat = 16
+    @State private var draftOptionID: String?
+    @State var showsAnswer = false
     var choice: MultipleChoiceQuestion
     var strings: AppStrings
+    var gradingExplanation: String? = nil
     var isPending = false
     var intent: String? = nil
     var errorMessage: String? = nil
-    var onSelect: (String) -> Void
+    var savedDraftID: String? = nil
+    var onDraftChange: ((String) -> Void)? = nil
+    var onSubmit: (String) -> Void
+
+    private var selectedID: String? { choice.selectedOptionId ?? intent ?? draftOptionID ?? savedDraftID }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if choice.hasValidOptions {
                 ForEach(choice.options) { option in
                     Group {
-                        if choice.hasAnswered {
+                        if choice.hasAnswered || isPending || intent != nil {
                             optionLabel(option)
                                 .accessibilityElement(children: .ignore)
+                                .accessibilityIdentifier("quiz-readonly-option-\(option.id)")
                         } else {
-                            Button { onSelect(option.id) } label: { optionLabel(option) }
-                                .buttonStyle(.plain)
-                                .disabled(isPending || (intent != nil && intent != option.id))
+                            Button {
+                                draftOptionID = option.id
+                                onDraftChange?(option.id)
+                            } label: {
+                                optionLabel(option)
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                     .accessibilityLabel(accessibilityLabel(for: option))
+                    .accessibilityAddTraits(selectedID == option.id ? .isSelected : [])
                 }
                 if choice.hasAnswered {
-                    if let total = choice.totalParticipants {
-                        Text(strings.quizParticipants(total))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    if let selected = choice.submittedOption {
+                        answerDisclosure(for: selected)
+                    } else {
+                        Text(strings.choiceUnavailable).font(.caption).foregroundStyle(.secondary)
                     }
-                    if let correctID = choice.correctOptionId,
-                       let correct = choice.options.first(where: { $0.id == correctID }) {
-                        Text("\(strings.correctAnswer): \(correct.text)")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.green)
+                } else if !isPending {
+                    if let message = errorMessage ?? (intent == nil ? nil : strings.choiceSubmissionFailed) {
+                        Text(message).font(.caption).foregroundStyle(.secondary)
                     }
-                    if let explanation = choice.explanation, !explanation.isEmpty {
-                        MarkdownMessageText(markdown: explanation)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                    let canSubmit = choice.options.contains { $0.id == selectedID }
+                    Button {
+                        if canSubmit, let selectedID { onSubmit(selectedID) }
+                    } label: {
+                        Text(intent == nil ? strings.submitChoice : strings.retry)
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .foregroundStyle(canSubmit ? colorScheme.contrastInk : Color.secondary)
+                            .background(canSubmit ? colorScheme.contrastFill : Color.secondary.opacity(0.10),
+                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
-                } else {
-                    Text(errorMessage ?? (intent != nil && !isPending ? strings.choiceSubmissionFailed : strings.chooseAnswer))
-                        .font(.caption)
-                        .foregroundStyle(errorMessage == nil ? Color.secondary : Color.red)
+                    .buttonStyle(.plain)
+                    .disabled(!canSubmit)
                 }
             } else {
                 Text(strings.choiceUnavailable).font(.caption).foregroundStyle(.secondary)
@@ -289,56 +331,116 @@ struct MultipleChoiceOptionsView: View {
         }
     }
 
+    @ViewBuilder
+    private func answerDisclosure(for selected: MultipleChoiceOption) -> some View {
+        let correct = choice.options.first { $0.id == choice.correctOptionId }
+        let explanation = [choice.explanation, gradingExplanation]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            if correct != nil || explanation != nil {
+                Button {
+                    var transaction = Transaction(animation: nil)
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) { showsAnswer.toggle() }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(strings.correctAnswer)
+                            .font(.subheadline.weight(.semibold))
+                        Image(systemName: showsAnswer ? "chevron.up" : "chevron.down")
+                            .font(.caption2.weight(.semibold))
+                            .accessibilityHidden(true)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(showsAnswer ? strings.answerExpanded : strings.answerCollapsed)
+            }
+            if let total = choice.totalParticipants {
+                Text(strings.quizParticipants(total))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        if showsAnswer {
+            VStack(alignment: .leading, spacing: 12) {
+                if let correct {
+                    let tint = quizAnswerKeyTint ?? (colorScheme == .dark ? Color.green : Color(red: 0.06, green: 0.43, blue: 0.20))
+                    if correct.id == selected.id {
+                        Text(strings.selectedAnswerIsCorrect)
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(tint)
+                    } else {
+                        QuizMarkdownText(markdown: correct.text)
+                            #if os(iOS)
+                            .markdownTextStyle {
+                                ForegroundColor(tint)
+                                FontSize(reviewFontSize)
+                            }
+                            #endif
+                            .foregroundStyle(tint)
+                            .tint(tint)
+                    }
+                }
+                if let explanation {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if correct != nil {
+                            Text(strings.explanation)
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        QuizMarkdownText(markdown: explanation)
+                            #if os(iOS)
+                            .markdownTextStyle {
+                                ForegroundColor(.primary)
+                                FontSize(reviewFontSize)
+                            }
+                            #endif
+                            .foregroundStyle(.primary)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
     private func optionLabel(_ option: MultipleChoiceOption) -> some View {
-        HStack(alignment: .center, spacing: 9) {
-            Image(systemName: icon(for: option))
-                .foregroundStyle(choice.hasAnswered && choice.correctOptionId == option.id ? Color.green : Color.secondary)
-            Text(option.text)
-                .font(.subheadline)
-                .foregroundStyle(.primary)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 4)
+        let selected = selectedID == option.id
+        let ink: Color = selected ? colorScheme.contrastInk : .primary
+        let fill = selected ? colorScheme.contrastFill : Color(white: colorScheme == .dark ? 0.24 : 0.88)
+
+        return HStack(alignment: .center, spacing: 9) {
+            QuizMarkdownText(markdown: option.text)
+                .allowsHitTesting(false)
+                #if os(iOS)
+                .markdownTextStyle {
+                    ForegroundColor(ink)
+                    FontSize(15)
+                }
+                #endif
             if choice.hasAnswered, let percentage = option.percentage, let count = option.count {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("\(Int(percentage.rounded()))%")
                         .font(.subheadline.weight(.semibold))
                     Text(strings.quizOptionCount(count))
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
                 }
                 .monospacedDigit()
-            } else if isPending && intent == option.id {
+            } else if isPending && selected {
                 ProgressView().controlSize(.small)
             }
         }
+        .foregroundStyle(ink)
+        .tint(ink)
         .padding(.horizontal, 12)
         .padding(.vertical, 11)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .background(Color.secondary.opacity(0.06))
-        .background {
-            if choice.hasAnswered, let percentage = option.percentage {
-                GeometryReader { geometry in
-                    Color.accentColor.opacity(0.16)
-                        .frame(width: geometry.size.width * min(max(percentage, 0), 100) / 100)
-                }
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(choice.selectedOptionId == option.id ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: choice.selectedOptionId == option.id ? 1.5 : 1))
+        .background(fill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .contentShape(Rectangle())
     }
 
-    private func icon(for option: MultipleChoiceOption) -> String {
-        if choice.hasAnswered && choice.correctOptionId == option.id { return "checkmark.circle.fill" }
-        if (choice.selectedOptionId ?? intent) == option.id { return "largecircle.fill.circle" }
-        return "circle"
-    }
-
     private func accessibilityLabel(for option: MultipleChoiceOption) -> String {
-        var label = option.text
-        if choice.selectedOptionId == option.id { label += ", " + strings.selectedAnswer }
-        if choice.hasAnswered && choice.correctOptionId == option.id { label += ", " + strings.correctAnswer }
+        var label = MarkdownContent.plainText(option.text)
         if choice.hasAnswered, let count = option.count, let percentage = option.percentage {
             label += ", \(Int(percentage.rounded()))%, " + strings.quizOptionCount(count)
         }

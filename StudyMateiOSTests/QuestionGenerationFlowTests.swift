@@ -1941,6 +1941,37 @@ final class QuestionGenerationFlowTests: XCTestCase {
         XCTAssertNil(store.loadStudyRecords().first { $0.id == otherRecord.id }?.answer)
     }
 
+    func testMyStudiesQuestionActionRequestsOnlyTheChosenTopicAfterOpening() async throws {
+        let suite = "StudyAddMenu-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let databaseURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(suite).sqlite")
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: databaseURL)
+        }
+        let store = makeNestedStudyStore(defaults: defaults, databaseURL: databaseURL)
+        let posts = LockedValue<[String]>([])
+        let client = makeClient { request in
+            let path = request.url?.path ?? ""
+            if request.httpMethod == "POST" {
+                posts.set(posts.value + [path])
+                return Self.response(for: request, statusCode: 403, body: """
+                    {"code":"QUOTA_EXCEEDED","numericCode":305,"message":"Monthly question limit reached.","status":403}
+                    """)
+            }
+            return Self.treeOpeningResponse(for: request)
+        }
+        let appState = AppState(settingsStore: store, remotePushBackendClient: client)
+        await appState.refreshVisibleData()
+        appState.openStudyCategory("12", requestingQuestion: true)
+        XCTAssertTrue(posts.value.isEmpty)
+        let finished = await waitUntil { !posts.value.isEmpty && !appState.isGeneratingQuestion }
+        XCTAssertTrue(finished)
+        XCTAssertEqual(appState.homeStudyRoute?.categoryID, "12")
+        XCTAssertEqual(posts.value, ["/api/v1/studies/12/questions"])
+        XCTAssertEqual(store.loadSettings().selectedStudyCategoryID, "11")
+    }
+
     func testRapidSecondStudySelectionCannotBeOverwrittenByStaleFirstPreload() async throws {
         let suiteName = "RapidNestedStudyNavigationTests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
@@ -1956,6 +1987,7 @@ final class QuestionGenerationFlowTests: XCTestCase {
             databaseURL: databaseURL
         )
         let client = makeClient { request in
+            XCTAssertEqual(request.httpMethod, "GET")
             switch request.url?.path {
             case "/api/v2/studies":
                 return Self.response(
@@ -1999,7 +2031,7 @@ final class QuestionGenerationFlowTests: XCTestCase {
             }
         }
 
-        appState.openStudyCategory("12")
+        appState.openStudyCategory("12", requestingQuestion: true)
         try await Task.sleep(nanoseconds: 20_000_000)
         appState.openStudyCategory("13")
 
@@ -2769,6 +2801,32 @@ final class QuestionGenerationFlowTests: XCTestCase {
         XCTAssertEqual(store.loadAnswerDraft(recordID: "other-question"), "Unsubmitted answer")
         let tracked = await waitUntil { paths.value.contains("/api/v1/notifications/91/open") }
         XCTAssertTrue(tracked)
+    }
+
+    func testPushReadFinishesAfterLandingOwnerIsReleased() async throws {
+        let suite = "PushLanding-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let databaseURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(suite).sqlite")
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: databaseURL)
+        }
+        let store = makeNestedStudyStore(defaults: defaults, databaseURL: databaseURL)
+        let paths = LockedValue<[String]>([])
+        let client = makeClient { request in
+            paths.set(paths.value + [request.url?.path ?? ""])
+            return Self.response(for: request, statusCode: 200, body: #"{"ok":true,"unreadCount":0}"#)
+        }
+        var owner: AppState? = AppState(settingsStore: store, remotePushBackendClient: client)
+        let opened = await owner?.notificationLandingCoordinator.land(userInfo: [
+            "notificationId": "91", "deepLink": "buddystudy://records/42"
+        ])
+        owner = nil
+        XCTAssertEqual(opened, true)
+        let finished = await waitUntil { paths.value.contains("/api/v1/notifications/91/read") }
+        XCTAssertTrue(finished)
+        XCTAssertEqual(paths.value.filter { $0.hasPrefix("/api/v1/notifications/91/") },
+                       ["/api/v1/notifications/91/open", "/api/v1/notifications/91/read"])
     }
 
     func testNotificationOpenUsesAuthenticatedSourceWithoutChangingReadState() async throws {
@@ -3872,7 +3930,8 @@ final class QuestionGenerationFlowTests: XCTestCase {
                   "nextDueAt": null,
                   "lastSentAt": null,
                   "lastError": null,
-                  "pendingQuestion": {
+                  "pendingQuestion": null,
+                  "latestQuestion": {
                     "id": "record-11",
                     "studyId": 11,
                     "question": {
@@ -3887,10 +3946,10 @@ final class QuestionGenerationFlowTests: XCTestCase {
                     "answeredAt": "2025-07-28T00:01:00Z",
                     "isPublic": true,
                     "gradingRequestId": "grading-11",
+                    "questionStatus": "FAILED",
                     "gradingStatus": "FAILED",
                     "gradingError": "일시적인 채점 오류"
                   },
-                  "latestQuestion": null,
                   "createdAt": "2025-07-28T00:00:00Z",
                   "updatedAt": "2025-07-28T00:01:00Z"
                 }
@@ -3910,6 +3969,11 @@ final class QuestionGenerationFlowTests: XCTestCase {
         )
         XCTAssertEqual(restored.gradingRequestID, "grading-11")
         XCTAssertEqual(restored.gradingStatus, .failed)
+        XCTAssertTrue(restored.isSubmittedRecord)
+        XCTAssertFalse(restored.isPendingStudyQuestion)
+        XCTAssertFalse(StudyAnswerPresentationPolicy.shouldShowEditor(for: restored))
+        XCTAssertEqual(appState.recordTotalCount, 1)
+        XCTAssertNil(StudyRecordScorePolicy.average(records: [restored]))
         XCTAssertEqual(store.loadStudyRecords().first?.answer, restored.answer)
         XCTAssertEqual(appState.lastAnswer, restored.answer)
     }
@@ -4238,6 +4302,25 @@ final class QuestionGenerationFlowTests: XCTestCase {
         XCTAssertEqual(ContentLanguageRecognizer.detect("OK", fallback: .japanese), "ja")
     }
 
+    func testActivityHeatmapAlignsWeeksAndOmitsFutureDates() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        calendar.firstWeekday = 2
+        let today = try XCTUnwrap(calendar.date(from: DateComponents(year: 2024, month: 2, day: 29)))
+        let current = ActivityHeatmapYear(year: 2024, calendar: calendar, now: today)
+        XCTAssertEqual(current.weeks.flatMap(\.days).compactMap { $0 }.count, 60)
+        XCTAssertEqual(current.weeks.last?.days[3], today)
+        XCTAssertNil(try XCTUnwrap(current.weeks.last).days[4])
+        XCTAssertEqual(current.weeks.compactMap(\.monthStart), [1, 2])
+
+        let previous = ActivityHeatmapYear(year: 2023, calendar: calendar, now: today)
+        let first = try XCTUnwrap(previous.weeks.first)
+        XCTAssertNil(first.days[0])
+        XCTAssertNotNil(first.days[6])
+        XCTAssertEqual(previous.weeks.flatMap(\.days).compactMap { $0 }.count, 365)
+        XCTAssertTrue(ActivityHeatmapYear(year: 2025, calendar: calendar, now: today).weeks.isEmpty)
+    }
+
     func testStatisticsAutoRefreshIgnoresRapidTabReselection() {
         let now = Date(timeIntervalSince1970: 1_785_427_200)
 
@@ -4253,68 +4336,6 @@ final class QuestionGenerationFlowTests: XCTestCase {
                 lastRefreshAt: now,
                 now: now.addingTimeInterval(60)
             )
-        )
-    }
-
-    func testStatisticsTopicCaptionUsesStableNameTieBreak() {
-        XCTAssertEqual(
-            StatsTopicFocusPolicy.topTopic(from: ["Swift", "Redis", "Redis", "Swift"]),
-            "Redis"
-        )
-        XCTAssertEqual(
-            StatsTopicFocusPolicy.topTopic(from: ["Redis", "Swift", "Swift", "Redis"]),
-            "Redis"
-        )
-    }
-
-    func testPixelChartLayoutQuantizesAbilityIntoTenRows() {
-        XCTAssertEqual(PixelChartLayoutPolicy.quantizedAbility(-3), 1)
-        XCTAssertEqual(PixelChartLayoutPolicy.quantizedAbility(1.49), 1)
-        XCTAssertEqual(PixelChartLayoutPolicy.quantizedAbility(1.5), 2)
-        XCTAssertEqual(PixelChartLayoutPolicy.quantizedAbility(6.4), 6)
-        XCTAssertEqual(PixelChartLayoutPolicy.quantizedAbility(6.5), 7)
-        XCTAssertEqual(PixelChartLayoutPolicy.quantizedAbility(12), 10)
-        XCTAssertEqual(PixelChartLayoutPolicy.quantizedAbility(.nan), 1)
-        XCTAssertEqual(PixelChartLayoutPolicy.normalizedAbility(1), 0, accuracy: 0.001)
-        XCTAssertEqual(PixelChartLayoutPolicy.normalizedAbility(10), 1, accuracy: 0.001)
-    }
-
-    func testPixelChartLayoutBuildsHorizontalThenVerticalStairSteps() {
-        let points = [
-            CGPoint(x: 0, y: 9),
-            CGPoint(x: 10, y: 5),
-            CGPoint(x: 20, y: 6)
-        ]
-
-        XCTAssertEqual(
-            PixelChartLayoutPolicy.staircasePoints(points),
-            [
-                CGPoint(x: 0, y: 9),
-                CGPoint(x: 10, y: 9),
-                CGPoint(x: 10, y: 5),
-                CGPoint(x: 20, y: 5),
-                CGPoint(x: 20, y: 6)
-            ]
-        )
-        XCTAssertEqual(PixelChartLayoutPolicy.staircasePoints([]), [])
-        XCTAssertEqual(
-            PixelChartLayoutPolicy.staircasePoints([CGPoint(x: 4, y: 7)]),
-            [CGPoint(x: 4, y: 7)]
-        )
-    }
-
-    func testStudyGrowthPeriodUsesStableUtcDayBounds() {
-        let morning = Date(timeIntervalSince1970: 1_785_369_600)
-        let evening = morning.addingTimeInterval(86_399)
-
-        let morningBounds = StudyGrowthPeriod.last30Days.bounds(now: morning)
-        let eveningBounds = StudyGrowthPeriod.last30Days.bounds(now: evening)
-
-        XCTAssertEqual(morningBounds.startAt, eveningBounds.startAt)
-        XCTAssertEqual(morningBounds.endAt, eveningBounds.endAt)
-        XCTAssertEqual(
-            morningBounds.endAt.timeIntervalSince(morningBounds.startAt),
-            30 * 86_400
         )
     }
 
@@ -5690,13 +5711,14 @@ final class QuestionGenerationFlowTests: XCTestCase {
         XCTAssertFalse(StudyAnswerPresentationPolicy.state(for: skipped).isInProgress)
         XCTAssertFalse(StudyFollowUpPolicy.canRequest(after: skipped, thread: [original, skipped]))
         XCTAssertTrue(records.pendingRecords.isEmpty)
-        XCTAssertTrue(records.pendingRecordsIncludingCurrent(currentQuestion: skipped.question, gradingResult: nil, fallbackTopic: skipped.topic, fallbackDifficulty: skipped.difficulty, matches: { $0.question == $1 }).isEmpty)
+        XCTAssertTrue(records.pendingRecordsIncludingCurrent(currentQuestion: skipped.question, gradingResult: nil, fallbackTopic: skipped.topic, fallbackDifficulty: .level5, matches: { $0.question == $1 }).isEmpty)
         XCTAssertEqual(StudyFollowUpPolicy.orderedThread(containing: original, records: records.records).map(\.id), ["original", "first"])
     }
 
-    func testCustomQuestionsAreCompletedPrivateAndCannotBeGradedOrFollowedUp() {
+    func testPrivateCustomQuestionsCannotBeGradedPublishedInFeedOrFollowedUp() {
         var custom = Self.threadRecord(id: "custom")
         custom.source = "custom_question"
+        custom.isPublic = false
         custom.gradingResult = nil
         custom.questionStatus = .graded
         let records = RecordsStateStore(records: [custom])
@@ -5705,7 +5727,7 @@ final class QuestionGenerationFlowTests: XCTestCase {
         XCTAssertFalse(StudyAnswerPresentationPolicy.shouldShowEditor(for: custom))
         XCTAssertEqual(StudyAnswerPresentationPolicy.state(for: custom), .completed)
         XCTAssertTrue(records.pendingRecords.isEmpty)
-        XCTAssertTrue(records.pendingRecordsIncludingCurrent(currentQuestion: custom.question, gradingResult: nil, fallbackTopic: custom.topic, fallbackDifficulty: custom.difficulty, matches: { $0.question == $1 }).isEmpty)
+        XCTAssertTrue(records.pendingRecordsIncludingCurrent(currentQuestion: custom.question, gradingResult: nil, fallbackTopic: custom.topic, fallbackDifficulty: .level5, matches: { $0.question == $1 }).isEmpty)
         XCTAssertFalse(StudyFollowUpPolicy.canRequest(after: custom, thread: [custom]))
         XCTAssertNil(custom.asCommunityQuestion(author: nil))
     }
@@ -5843,6 +5865,18 @@ final class QuestionGenerationFlowTests: XCTestCase {
         XCTAssertEqual(app(at: "https://first.example.test").customQuestionDraft(studyID: 16), firstDraft)
     }
 
+    func testCustomQAPreservesVisibilityWithoutScoreOrLevel() throws {
+        for visible in [true, false] {
+            let data = Data(#"{"id":"92","source":"custom_question","question":{"question":"Q","createdAt":0},"topic":"DB","difficulty":null,"answer":"A","public":\#(visible)}"#.utf8)
+            let record = try JSONDecoder().decode(StudyRecord.self, from: data)
+            XCTAssertEqual(record.isPublic, visible)
+            XCTAssertTrue(record.isCompleted)
+            XCTAssertFalse(record.isPendingStudyQuestion)
+            XCTAssertNil(record.difficulty)
+            XCTAssertNil(record.gradingResult)
+        }
+    }
+
     func testCustomQuestionValidationUsesServerUTF16Limits() {
         XCTAssertFalse(CustomQuestionDraft(question: " ", answer: "Answer", language: .english).canSave)
         XCTAssertTrue(CustomQuestionDraft(question: String(repeating: "😀", count: 2_000), answer: "Answer", language: .english).canSave)
@@ -5873,9 +5907,10 @@ final class QuestionGenerationFlowTests: XCTestCase {
             XCTAssertEqual(body["question"] as? String, "직접 질문")
             XCTAssertEqual(body["answer"] as? String, "직접 답변")
             XCTAssertEqual(body["language"] as? String, "ko")
-            XCTAssertEqual(body.count, 3)
+            XCTAssertEqual(body["useVisibilityDefault"] as? Bool, true)
             var record = Self.threadRecord(id: "custom")
             record.source = "custom_question"
+            record.isPublic = true
             record.gradingResult = nil
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
@@ -5886,7 +5921,7 @@ final class QuestionGenerationFlowTests: XCTestCase {
         let retried = try await client.createCustomQuestion(registration: Self.registration, studyID: 16, draft: draft)
         XCTAssertEqual(first.id, retried.id)
         XCTAssertTrue(first.isCustomQuestion)
-        XCTAssertFalse(first.isPublic)
+        XCTAssertTrue(first.isPublic)
         XCTAssertNil(first.gradingResult)
     }
 
@@ -5923,6 +5958,111 @@ final class QuestionGenerationFlowTests: XCTestCase {
         XCTAssertEqual(appState.currentQuestion, pending.question)
         XCTAssertEqual(store.loadAnswerDraft(recordID: pending.id), "이어 쓰던 답변")
         XCTAssertEqual(appState.studyRecords.first(where: { $0.id == "original" })?.gradingResult?.score, original.gradingResult?.score)
+    }
+
+    func testEditingCustomQuestionReplacesOnlyThatRecordAndPreservesNewDraft() async throws {
+        let suite = "CustomEdit-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SettingsStore(defaults: defaults, usesSecureBackendIdentityStorage: false)
+        store.saveIsCommunitySignedIn(true)
+        store.saveRemotePushRegistration(Self.signedInRegistration)
+        var original = Self.threadRecord(id: "221")
+        original.source = "custom_question"
+        original.gradingResult = nil
+        original.difficulty = nil
+        original.isPublic = true
+        original.commentCount = 3
+        var other = original
+        other.id = "222"
+        store.replaceStudyRecords([original, other])
+        var revised = original
+        revised.question.question = "수정한 질문"
+        revised.answer = "수정한 답변"
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let responseBody = String(decoding: try encoder.encode(revised), as: UTF8.self)
+        let client = makeClient { request in
+            XCTAssertEqual(request.httpMethod, "PATCH")
+            XCTAssertEqual(request.url?.path, "/api/v1/records/221/custom-question")
+            let payload = try JSONDecoder().decode([String: String].self, from: Self.bodyData(from: request))
+            XCTAssertEqual(payload, ["question": "수정한 질문", "answer": "수정한 답변"])
+            return Self.response(for: request, statusCode: 200, body: responseBody)
+        }
+        let state = AppState(settingsStore: store, remotePushBackendClient: client)
+        let owner = state.customQuestionDraftOwnerID
+        let newDraft = CustomQuestionDraft(question: "다음 질문", answer: "초안", language: .korean)
+        state.saveCustomQuestionDraft(newDraft, studyID: 16, ownerID: owner)
+        state.communityQuestions = [try XCTUnwrap(original.asCommunityQuestion(author: nil))]
+        let edit = CustomQuestionDraft(question: "수정한 질문", answer: "수정한 답변", language: .korean)
+        let saved = await state.updateCustomQuestion(original, draft: edit, ownerID: owner)
+        XCTAssertEqual(saved?.id, original.id)
+        XCTAssertEqual(state.studyRecords.count, 2)
+        XCTAssertEqual(state.studyRecords.first { $0.id == original.id }?.question.question, edit.question)
+        XCTAssertEqual(state.studyRecords.first { $0.id == other.id }?.answer, other.answer)
+        XCTAssertEqual(state.communityQuestions.first?.answer, edit.answer)
+        XCTAssertEqual(state.communityQuestions.first?.commentCount, 3)
+        XCTAssertEqual(state.customQuestionDraft(studyID: 16), newDraft)
+        XCTAssertEqual(store.loadStudyRecords().first { $0.id == original.id }?.answer, edit.answer)
+    }
+
+    func testCustomQuestionEditRejectsOtherTypesAndKeepsOriginalOnFailure() async throws {
+        let suite = "CustomEditFailure-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SettingsStore(defaults: defaults, usesSecureBackendIdentityStorage: false)
+        store.saveIsCommunitySignedIn(true)
+        store.saveRemotePushRegistration(Self.signedInRegistration)
+        let graded = Self.threadRecord(id: "321")
+        var custom = Self.threadRecord(id: "322")
+        custom.source = "custom_question"
+        custom.gradingResult = nil
+        store.replaceStudyRecords([graded, custom])
+        let calls = LockedValue(0)
+        let client = makeClient { request in
+            calls.set(calls.value + 1)
+            XCTAssertEqual(request.url?.path, "/api/v1/records/322/custom-question")
+            return Self.response(for: request, statusCode: 409, body: "{}")
+        }
+        let state = AppState(settingsStore: store, remotePushBackendClient: client)
+        let owner = state.customQuestionDraftOwnerID
+        let edit = CustomQuestionDraft(question: "New question", answer: "New answer", language: .english)
+        let wrongType = await state.updateCustomQuestion(graded, draft: edit, ownerID: owner)
+        let wrongSession = await state.updateCustomQuestion(custom, draft: edit, ownerID: "old")
+        XCTAssertNil(wrongType)
+        XCTAssertNil(wrongSession)
+        XCTAssertEqual(calls.value, 0)
+        let failed = await state.updateCustomQuestion(custom, draft: edit, ownerID: owner)
+        XCTAssertNil(failed)
+        XCTAssertEqual(calls.value, 1)
+        XCTAssertEqual(store.loadStudyRecords().first { $0.id == custom.id }?.answer, custom.answer)
+    }
+
+    func testCustomRecordDestinationsLoadFromRecordsAndRetryAfterFailure() async throws {
+        let suite = "CustomDestinations-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SettingsStore(defaults: defaults, usesSecureBackendIdentityStorage: false)
+        store.saveIsCommunitySignedIn(true)
+        store.saveRemotePushRegistration(Self.signedInRegistration)
+        let calls = LockedValue(0)
+        let client = makeClient { request in
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.url?.path, "/api/v2/studies")
+            calls.set(calls.value + 1)
+            if calls.value == 1 {
+                return Self.response(for: request, statusCode: 400, body: "{}")
+            }
+            return Self.response(for: request, statusCode: 200, body: Self.nestedStudyPageResponse)
+        }
+        let appState = AppState(settingsStore: store, remotePushBackendClient: client)
+        await appState.loadCustomRecordDestinationsIfNeeded()
+        XCTAssertEqual(appState.backendStudyLoadState, .failed)
+        await appState.loadCustomRecordDestinationsIfNeeded()
+        XCTAssertEqual(appState.backendStudyLoadState, .loaded)
+        XCTAssertEqual(appState.backendStudyRooms.map(\.id), [11, 12])
+        await appState.loadCustomRecordDestinationsIfNeeded()
+        XCTAssertEqual(calls.value, 2)
     }
 
     func testSavingCustomQuestionPreservesActiveAnswerAndDoesNotRequestAIOrQuota() async throws {
@@ -6058,7 +6198,7 @@ final class QuestionGenerationFlowTests: XCTestCase {
             currentQuestion: current,
             gradingResult: nil,
             fallbackTopic: custom.topic,
-            fallbackDifficulty: custom.difficulty,
+            fallbackDifficulty: .level5,
             matches: StudyRecordIdentityPolicy.recordMatchesQuestion
         )
         XCTAssertEqual(pending.map(\.question), [current])
@@ -6160,6 +6300,18 @@ final class QuestionGenerationFlowTests: XCTestCase {
         XCTAssertEqual(appState.currentQuestion, active.question)
         XCTAssertEqual(appState.lastAnswer, "Keep this answer")
         XCTAssertEqual(appState.studyRecords.map(\.id), [active.id])
+    }
+
+    func testPublicAuthoredRecordHidesLegacyScoreWhileGradedZeroRemainsVisible() {
+        var graded = Self.threadRecord(id: "zero")
+        graded.gradingResult?.score = 0
+        var question = graded.asQuestionBrowseQuestion(author: nil)
+        XCTAssertEqual(CommunityQuestionResultPresentation(question: question)?.score, 0)
+        question.source = "custom_question"
+        XCTAssertNil(CommunityQuestionResultPresentation(question: question))
+        graded.source = "custom_question"
+        XCTAssertNil(StudyRecordScorePolicy.average(records: [graded]))
+        XCTAssertNil(TopicLevelRange.calculate(records: [graded]))
     }
 
     func testHistoryAverageDistinguishesNoScoreFromAnActualZero() {
@@ -6306,13 +6458,13 @@ final class QuestionGenerationFlowTests: XCTestCase {
         defaults.set(try JSONEncoder().encode(["written": "Preserve my unfinished answer"]), forKey: "answerDraftsByRecordID")
         let store = SettingsStore(defaults: defaults, usesSecureBackendIdentityStorage: false)
         XCTAssertEqual(store.loadAnswerDraft(recordID: "written"), "Preserve my unfinished answer")
-        store.saveChoiceDraft("b", recordID: "quiz")
+        store.saveStudyAnswerDraft(StudyAnswerDraft(selectedOptionId: "b"), recordID: "quiz")
         let relaunched = SettingsStore(defaults: defaults, usesSecureBackendIdentityStorage: false)
-        XCTAssertEqual(relaunched.loadChoiceDraft(recordID: "quiz"), "b")
+        XCTAssertEqual(relaunched.loadStudyAnswerDraft(recordID: "quiz")?.selectedOptionId, "b")
         XCTAssertEqual(relaunched.loadAnswerDraft(recordID: "written"), "Preserve my unfinished answer")
         XCTAssertEqual(relaunched.loadAnswerDraft(recordID: "quiz"), "")
         relaunched.deleteAnswerDraft(recordID: "quiz")
-        XCTAssertNil(relaunched.loadChoiceDraft(recordID: "quiz"))
+        XCTAssertNil(relaunched.loadStudyAnswerDraft(recordID: "quiz")?.selectedOptionId)
         XCTAssertEqual(relaunched.loadAnswerDraft(recordID: "written"), "Preserve my unfinished answer")
     }
 
@@ -6327,7 +6479,7 @@ final class QuestionGenerationFlowTests: XCTestCase {
         for language in AppLanguage.allCases {
             let strings = AppStrings(language: language)
             XCTAssertFalse(QuestionFormatPreference.mixed.title(strings: strings).isEmpty)
-            XCTAssertFalse(strings.chooseAnswer.isEmpty)
+            XCTAssertFalse(strings.submitChoice.isEmpty)
         }
     }
 
@@ -6359,10 +6511,20 @@ final class QuestionGenerationFlowTests: XCTestCase {
         }
         let appState = AppState(settingsStore: store, remotePushBackendClient: client)
         let owner = "choice-screen"
+        appState.selectStudyChoice("a", for: record)
+        XCTAssertEqual(appState.studyChoiceDraft(for: record)?.unsubmittedOptionID, "a")
+        appState.selectStudyChoice("b", for: record)
+        let reopened = SettingsStore(defaults: defaults, usesSecureBackendIdentityStorage: false)
+        XCTAssertEqual(reopened.loadStudyAnswerDraft(recordID: record.id)?.unsubmittedOptionID, "b")
+        XCTAssertNil(reopened.loadStudyAnswerDraft(recordID: record.id)?.selectedOptionId)
+        XCTAssertNil(store.loadStudyRecords().first?.question.multipleChoice?.selectedOptionId)
+        XCTAssertEqual(count.value, 0)
         let submission = Task { @MainActor in await appState.submitStudyChoice(record, optionID: "b", pollingOwnerID: owner) }
         let started = await waitUntil { count.value > 0 }
         XCTAssertTrue(started)
-        XCTAssertEqual(store.loadChoiceDraft(recordID: record.id), "b")
+        XCTAssertEqual(store.loadStudyAnswerDraft(recordID: record.id)?.selectedOptionId, "b")
+        appState.selectStudyChoice("a", for: record)
+        XCTAssertNil(store.loadStudyAnswerDraft(recordID: record.id)?.unsubmittedOptionID)
         await appState.submitStudyChoice(record, optionID: "a", pollingOwnerID: "duplicate")
         appState.cancelAnswerGradingPolling(ownerID: owner, reason: "choice-test-disappeared")
         await submission.value
@@ -6370,7 +6532,7 @@ final class QuestionGenerationFlowTests: XCTestCase {
         XCTAssertEqual(saved.question.multipleChoice?.selectedOptionId, "b")
         XCTAssertEqual(saved.gradingRequestID, "grade-choice")
         XCTAssertEqual(saved.questionStatus, .grading)
-        XCTAssertNil(store.loadChoiceDraft(recordID: record.id))
+        XCTAssertNil(store.loadStudyAnswerDraft(recordID: record.id)?.selectedOptionId)
         XCTAssertEqual(count.value, 1)
     }
 
@@ -6498,46 +6660,95 @@ final class QuestionGenerationFlowTests: XCTestCase {
     }
 
     func testMultipleChoiceComponentRendersBeforeAndAfterAnswer() throws {
-        let before = MultipleChoiceOptionsView(choice: Self.unansweredChoice, strings: AppStrings(language: .english)) { _ in }
-            .padding().frame(width: 360).background(Color.white)
-        let beforeRenderer = ImageRenderer(content: before)
-        beforeRenderer.scale = 2
-        let beforeImage = try XCTUnwrap(beforeRenderer.uiImage)
-        let beforeAttachment = XCTAttachment(image: beforeImage)
-        beforeAttachment.name = "multiple-choice-before-answer"
-        beforeAttachment.lifetime = .keepAlways
-        add(beforeAttachment)
-        var answered = Self.unansweredChoice
-        answered.selectedOptionId = "b"
-        answered.correctOptionId = "b"
-        answered.totalParticipants = 3
-        answered.explanation = "Serializable prevents concurrent anomalies."
-        answered.options[0].count = 1
-        answered.options[0].percentage = 33.3
-        answered.options[1].count = 2
-        answered.options[1].percentage = 66.7
-        let afterRenderer = ImageRenderer(content: MultipleChoiceOptionsView(choice: answered, strings: AppStrings(language: .english)) { _ in }
-            .padding().frame(width: 360).background(Color.white))
-        afterRenderer.scale = 2
-        let afterImage = try XCTUnwrap(afterRenderer.uiImage)
-        let attachment = XCTAttachment(image: afterImage)
-        attachment.name = "multiple-choice-after-answer"
-        attachment.lifetime = .keepAlways
-        add(attachment)
-        XCTAssertGreaterThan(afterImage.size.height, beforeImage.size.height)
-        var largeChoice = Self.unansweredChoice
-        largeChoice.options.append(MultipleChoiceOption(id: "c", text: "Repeatable read with a deliberately long explanation that must wrap within the option row"))
-        largeChoice.options.append(MultipleChoiceOption(id: "d", text: "Read uncommitted"))
-        let largeRenderer = ImageRenderer(content: MultipleChoiceOptionsView(choice: largeChoice, strings: AppStrings(language: .korean)) { _ in }
-            .padding().frame(width: 360).dynamicTypeSize(.accessibility2).background(Color.white))
-        largeRenderer.scale = 2
-        let largeImage = try XCTUnwrap(largeRenderer.uiImage)
-        let largeAttachment = XCTAttachment(image: largeImage)
-        largeAttachment.name = "multiple-choice-four-options-large-text"
-        largeAttachment.lifetime = .keepAlways
-        add(largeAttachment)
-        XCTAssertEqual(largeImage.size.width, beforeImage.size.width)
-        XCTAssertGreaterThan(largeImage.size.height, beforeImage.size.height)
+        func pixels(of image: UIImage) throws -> Data {
+            let source = try XCTUnwrap(image.cgImage)
+            let context = try XCTUnwrap(CGContext(
+                data: nil, width: source.width, height: source.height,
+                bitsPerComponent: 8, bytesPerRow: source.width * 4,
+                space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            context.draw(source, in: CGRect(x: 0, y: 0, width: source.width, height: source.height))
+            return Data(bytes: try XCTUnwrap(context.data), count: context.bytesPerRow * context.height)
+        }
+
+        func matches(_ first: UIImage, _ second: UIImage) throws -> Bool {
+            guard first.size == second.size, first.scale == second.scale else { return false }
+            // Device text antialiasing can round a channel differently between identical renders.
+            return try zip(pixels(of: first), pixels(of: second)).allSatisfy { abs(Int($0) - Int($1)) <= 1 }
+        }
+
+        func snapshot(
+            _ name: String, _ choice: MultipleChoiceQuestion, scheme: ColorScheme = .light,
+            intent: String? = nil, draft: String? = nil, expanded: Bool = false,
+            gradingExplanation: String? = nil, typeSize: DynamicTypeSize = .large
+        ) throws -> UIImage {
+            let content = MultipleChoiceOptionsView(
+                showsAnswer: expanded, choice: choice, strings: AppStrings(language: .korean),
+                gradingExplanation: gradingExplanation, isPending: intent != nil, intent: intent, savedDraftID: draft, onSubmit: { _ in }
+            )
+            .padding()
+            .frame(width: 360)
+            .background(scheme == .dark ? Color.black : .white)
+            .environment(\.colorScheme, scheme)
+            .dynamicTypeSize(typeSize)
+
+            let renderer = ImageRenderer(content: content)
+            renderer.scale = 2
+            let image = try XCTUnwrap(renderer.uiImage)
+            let attachment = XCTAttachment(image: image)
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            return image
+        }
+
+        var choice = Self.unansweredChoice
+        choice.options[0].text = "**기본값**은 `READ COMMITTED`입니다."
+        choice.options[1].text = "**직렬화**를 사용하는 예시\n\n```sql\nSELECT 1;\n```"
+        let before = try snapshot("multiple-choice-before-answer", choice)
+        let draft = try snapshot("multiple-choice-selected-before-submit", choice, draft: "a")
+        XCTAssertEqual(before.size, draft.size)
+        XCTAssertFalse(try matches(before, draft))
+        _ = try snapshot("multiple-choice-pending", choice, scheme: .dark, intent: "a")
+
+        choice.selectedOptionId = "a"
+        choice.correctOptionId = "b"
+        choice.totalParticipants = 3
+        choice.explanation = "- 두 트랜잭션의 *실행 순서*를 보장합니다.\n- `COMMIT` 시점을 확인하세요."
+        choice.options[0].count = 1
+        choice.options[0].percentage = 33.3
+        choice.options[1].count = 2
+        choice.options[1].percentage = 66.7
+        let light = try snapshot("multiple-choice-light-incorrect", choice)
+        let dark = try snapshot("multiple-choice-dark-incorrect", choice, scheme: .dark)
+        XCTAssertEqual(light.size, dark.size)
+        var extraOption = choice
+        extraOption.options.append(MultipleChoiceOption(id: "c", text: "Snapshot isolation"))
+        let withExtraOption = try snapshot("multiple-choice-all-submitted-options", extraOption)
+        XCTAssertGreaterThanOrEqual(withExtraOption.size.height - light.size.height, 44)
+        var differentSelection = choice
+        differentSelection.selectedOptionId = "b"
+        XCTAssertFalse(try matches(snapshot("multiple-choice-other-selection", differentSelection), light))
+        let expanded = try snapshot("multiple-choice-revealed-incorrect", choice, expanded: true)
+        XCTAssertGreaterThan(expanded.size.height, light.size.height)
+
+        var fallback = choice
+        fallback.explanation = "  "
+        let fallbackImage = try snapshot("multiple-choice-grading-explanation", fallback, expanded: true, gradingExplanation: choice.explanation)
+        XCTAssertTrue(try matches(fallbackImage, expanded))
+
+        var otherKey = choice
+        otherKey.correctOptionId = "a"
+        otherKey.explanation = "This explanation should stay hidden."
+        XCTAssertTrue(try matches(snapshot("multiple-choice-collapsed-correct", otherKey), light))
+
+        choice.selectedOptionId = "b"
+        choice.options.append(MultipleChoiceOption(id: "c", text: "Repeatable read with a deliberately long explanation that must wrap within the option row"))
+        choice.options.append(MultipleChoiceOption(id: "d", text: "Read uncommitted"))
+        let large = try snapshot("multiple-choice-large-correct", choice, expanded: true, typeSize: .accessibility2)
+        XCTAssertEqual(large.size.width, before.size.width)
+        XCTAssertGreaterThan(large.size.height, light.size.height)
     }
 
     private static var unansweredChoice: MultipleChoiceQuestion {

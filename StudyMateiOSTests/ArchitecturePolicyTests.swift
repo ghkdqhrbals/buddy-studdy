@@ -464,6 +464,14 @@ final class ArchitecturePolicyTests: XCTestCase {
         XCTAssertEqual(MarkdownContent.plainText("일반 문장입니다."), "일반 문장입니다.")
     }
 
+    func testMarkdownPreviewPreservesFormattingAndLeavesNavigationToTheRow() {
+        let preview = MarkdownContent.previewText("**굵게** `SELECT` [문서](https://example.com)")
+        XCTAssertEqual(String(preview.characters), "굵게 SELECT 문서")
+        XCTAssertTrue(preview.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true })
+        XCTAssertTrue(preview.runs.contains { $0.inlinePresentationIntent?.contains(.code) == true })
+        XCTAssertTrue(preview.runs.allSatisfy { $0.link == nil })
+    }
+
     func testMarkdownContentBlocksUnsafeLinks() {
         let rendered = MarkdownContent.attributedString(
             "[안전](https://example.com) [차단](javascript:alert(1))"
@@ -1682,7 +1690,7 @@ final class ArchitecturePolicyTests: XCTestCase {
         )
         XCTAssertTrue(
             content.contains(
-                "customPrompt: nil,\n                    openAIModel: StudySettings.defaultOpenAIModel"
+                "customPrompt: nil,\n                        openAIModel: StudySettings.defaultOpenAIModel"
             ),
             "The new-study form should send no prompt override so the backend chooses its default prompt."
         )
@@ -1725,7 +1733,8 @@ final class ArchitecturePolicyTests: XCTestCase {
         let appStateSource = try String(contentsOf: appStateFile, encoding: .utf8)
 
         XCTAssertTrue(viewSource.contains("@State private var selectedStudyCategoryIDs = Set<String>()"))
-        XCTAssertTrue(viewSource.contains("homeStudySelectionToolbarButton(strings: strings)"))
+        XCTAssertTrue(viewSource.contains("beginStudySelection(with: category.id)"))
+        XCTAssertFalse(viewSource.contains("homeStudySelectionToolbarButton"))
         XCTAssertTrue(viewSource.contains("strings.deleteSelectedStudies(selectedStudyCategoryIDs.count)"))
         XCTAssertTrue(
             viewSource.contains("appState.deleteStudyCategories(categoryIDs: selectedStudyCategoryIDs)")
@@ -1787,7 +1796,7 @@ final class ArchitecturePolicyTests: XCTestCase {
 
         XCTAssertTrue(
             handlerSource.contains(
-                "case let .openTopic(room):\n            appState.openStudyCategory(String(room.id))"
+                "case let .openTopic(room):\n            guard !isSelectingStudies else { return }\n            appState.openStudyCategory(String(room.id))"
             ),
             "A My Studies child tap must route with that child's study ID, never the containing root ID."
         )
@@ -1885,89 +1894,16 @@ final class ArchitecturePolicyTests: XCTestCase {
         )
     }
 
-    func testStudyGrowthDetailUsesOneAlwaysExpandedScoreTree() throws {
-        let root = try repositoryRoot()
-        let file = root.appendingPathComponent("StudyMate/Views/StatisticsView.swift")
+    func testStatisticsShowsActivityInlineAndKeepsTopicRecordsAccessible() throws {
+        let file = try repositoryRoot().appendingPathComponent("StudyMate/Views/StatisticsView.swift")
         let content = try String(contentsOf: file, encoding: .utf8)
-        let detailStart = try XCTUnwrap(
-            content.range(of: "private struct StudyGrowthDetailView: View")
-        )
-        let detailEnd = try XCTUnwrap(
-            content.range(
-                of: "private struct StudyGrowthTreeItem",
-                range: detailStart.upperBound..<content.endIndex
-            )
-        )
-        let detail = String(content[detailStart.lowerBound..<detailEnd.lowerBound])
+        let overview = try XCTUnwrap(content.components(separatedBy: "struct StudyRecordDetailView: View").first)
 
-        XCTAssertTrue(
-            detail.contains("StudyGrowthTreeCard("),
-            "Study growth detail should present the combined root and individual descendants in one score tree."
-        )
-        XCTAssertTrue(
-            content.contains("StudyTreeLayoutSnapshot(")
-                && content.contains("StudyGrowthScoreTreeNode("),
-            "The statistics tree should reuse the circular My Studies tree layout instead of rendering a depth-indented list."
-        )
-        XCTAssertTrue(
-            detail.contains(".padding(.horizontal, 16)"),
-            "The pushed growth detail should preserve the same horizontal screen padding as the statistics root."
-        )
-        XCTAssertFalse(
-            detail.contains("StudyGrowthAttentionCard("),
-            "Review candidates should be visible in the tree instead of a separate priority card."
-        )
-        XCTAssertFalse(
-            detail.contains("isShowingAllStudies"),
-            "The complete score tree should be visible without another disclosure control."
-        )
-        XCTAssertTrue(
-            content.contains("label: strings.totalLearningShort")
-                && content.contains("label: strings.totalTopicsShort")
-                && content.contains("label: strings.measuredTopicsShort"),
-            "Growth summaries should prioritize total learning and topic counts."
-        )
-        XCTAssertFalse(
-            content.contains("growthCompletionValue(root.profile?.completion)")
-                || content.contains("label: strings.completion"),
-            "Question workflow completion should not be shown as a learning-growth statistic."
-        )
-    }
-
-    func testStudyGrowthNodeDetailPaginatesTopicRecords() throws {
-        let root = try repositoryRoot()
-        let file = root.appendingPathComponent("StudyMate/Views/StatisticsView.swift")
-        let content = try String(contentsOf: file, encoding: .utf8)
-        let detailStart = try XCTUnwrap(
-            content.range(of: "private struct StudyGrowthNodeDetailView: View")
-        )
-        let detailEnd = try XCTUnwrap(
-            content.range(
-                of: "private struct StudyGrowthDeltaLabel",
-                range: detailStart.upperBound..<content.endIndex
-            )
-        )
-        let detail = String(content[detailStart.lowerBound..<detailEnd.lowerBound])
-
-        XCTAssertTrue(
-            detail.contains("LazyVStack")
-                && detail.contains("appState.fetchBackendRecords(")
-                && detail.contains("loadNextPageIfNeeded"),
-            "Selecting a statistics node should show its details and lazily page that node's records."
-        )
-        XCTAssertTrue(
-            detail.contains("HistoryRow(")
-                && detail.contains("selectedRecord = record"),
-            "Topic records should reuse the existing paginated record row."
-        )
-        XCTAssertTrue(
-            content.contains("CommonStudyRecordDetailView(record: record)"),
-            "Statistics must use the canonical record detail so voice, custom questions, and private follow-up threads retain their content."
-        )
-        XCTAssertFalse(
-            content.contains("record.asQuestionBrowseQuestion(author: author)"),
-            "A public projection would discard follow-up ancestry and custom-question source metadata."
-        )
+        XCTAssertTrue(overview.contains("ActivityHeatmap(activity:"))
+        XCTAssertFalse(overview.contains("strings.activityCalendar"))
+        XCTAssertFalse(overview.contains("strings.studyGrowth"))
+        XCTAssertFalse(overview.contains("fetchBackendStudyGrowth"))
+        XCTAssertTrue(content.contains("CommonStudyRecordDetailView(record: record)"))
     }
 
     func testConversationFixtureBundleMarkerCannotActivateInInstalledApp() {

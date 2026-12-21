@@ -69,7 +69,7 @@ struct BackendStudyLearningRecord: Decodable, Equatable, Identifiable {
         if let commonRecord { return commonRecord.answer }
         return voiceRecord?.answer
     }
-    var difficulty: Int? { commonRecord?.difficulty.level ?? voiceRecord?.difficulty }
+    var difficulty: Int? { commonRecord?.difficulty?.level ?? voiceRecord?.difficulty }
     var score: Int? {
         if let commonRecord { return commonRecord.displayScore }
         return voiceRecord?.displayScore

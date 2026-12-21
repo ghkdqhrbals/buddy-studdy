@@ -23,6 +23,13 @@ enum MarkdownContent {
         return value
     }
 
+    /// Keep inline formatting in compact navigation rows while the row owns the tap.
+    static func previewText(_ source: String) -> AttributedString {
+        var value = attributedString(source)
+        value.link = nil
+        return value
+    }
+
     static func plainText(_ source: String) -> String {
         String(attributedString(source).characters)
             .replacingOccurrences(of: "\u{FFFC}", with: "")
@@ -1907,6 +1914,7 @@ struct MultipleChoiceQuestion: Codable, Equatable {
     var explanation: String? = nil
 
     var hasAnswered: Bool { selectedOptionId != nil }
+    var submittedOption: MultipleChoiceOption? { options.first { $0.id == selectedOptionId } }
 
     func applyingParticipation(_ result: MultipleChoiceQuestion) -> MultipleChoiceQuestion {
         var merged = self
@@ -1934,13 +1942,15 @@ struct MultipleChoiceQuestion: Codable, Equatable {
 struct StudyAnswerDraft: Codable, Equatable {
     var text: String = ""
     var selectedOptionId: String? = nil
+    var unsubmittedOptionID: String? = nil
 
-    init(text: String = "", selectedOptionId: String? = nil) {
+    init(text: String = "", selectedOptionId: String? = nil, unsubmittedOptionID: String? = nil) {
         self.text = text
         self.selectedOptionId = selectedOptionId
+        self.unsubmittedOptionID = unsubmittedOptionID
     }
 
-    private enum CodingKeys: String, CodingKey { case text, selectedOptionId }
+    private enum CodingKeys: String, CodingKey { case text, selectedOptionId, unsubmittedOptionID }
 
     init(from decoder: Decoder) throws {
         if let legacy = try? decoder.singleValueContainer().decode(String.self) {
@@ -1950,6 +1960,7 @@ struct StudyAnswerDraft: Codable, Equatable {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
             selectedOptionId = try container.decodeIfPresent(String.self, forKey: .selectedOptionId)
+            unsubmittedOptionID = try container.decodeIfPresent(String.self, forKey: .unsubmittedOptionID)
         }
     }
 }
@@ -1960,6 +1971,11 @@ struct QuestionItem: Codable, Equatable {
     var createdAt: Date
     var questionFormat: QuestionFormat = .freeText
     var multipleChoice: MultipleChoiceQuestion? = nil
+
+    var displaysSelectedChoice: Bool {
+        guard questionFormat == .multipleChoice, let multipleChoice, multipleChoice.hasValidOptions else { return false }
+        return multipleChoice.submittedOption != nil
+    }
 
     init(question: String, expectedAnswerHint: String? = nil, createdAt: Date, questionFormat: QuestionFormat = .freeText, multipleChoice: MultipleChoiceQuestion? = nil) {
         self.question = question
@@ -2166,7 +2182,7 @@ struct StudyRecord: Codable, Equatable, Identifiable {
     var answer: String?
     var gradingResult: GradingResult?
     var topic: String
-    var difficulty: Difficulty
+    var difficulty: Difficulty?
     var answeredAt: Date?
     var timeDisplay: StudyTimeDisplay?
     var isPublic: Bool
@@ -2187,8 +2203,12 @@ struct StudyRecord: Codable, Equatable, Identifiable {
 
     var isFollowUp: Bool { isQuestion && (followUpDepth > 0 || source == "follow_up" || parentRecordID != nil) }
     var isCustomQuestion: Bool { isQuestion && source == "custom_question" }
-    var isCompleted: Bool { isCompletedRecord }
+    var isCompleted: Bool { isCompletedRecord || (isQuestion && !isDetachedLocalQuestion && hasFailedGrading && answer != nil) }
+    var isSubmittedRecord: Bool {
+        isCompleted || (isQuestion && !isDetachedLocalQuestion && questionStatus == .grading && answer != nil)
+    }
     var isPendingStudyQuestion: Bool { isPendingQuestion }
+    var hasFailedGrading: Bool { questionStatus == .failed || gradingStatus == .failed }
     var threadRootID: String { rootRecordID ?? id }
 
     enum CodingKeys: String, CodingKey {
@@ -2232,7 +2252,7 @@ struct StudyRecord: Codable, Equatable, Identifiable {
         answer: String? = nil,
         gradingResult: GradingResult? = nil,
         topic: String,
-        difficulty: Difficulty,
+        difficulty: Difficulty?,
         answeredAt: Date? = nil,
         isPublic: Bool? = nil,
         likeCount: Int = 0,
@@ -2261,7 +2281,7 @@ struct StudyRecord: Codable, Equatable, Identifiable {
         self.answer = answer
         self.gradingResult = recordType == .voiceTutor || source == "custom_question" ? nil : gradingResult
         self.topic = topic
-        self.difficulty = difficulty
+        self.difficulty = source == "custom_question" ? nil : difficulty
         self.answeredAt = answeredAt
         self.timeDisplay = timeDisplay
         self.isPublic = isPublic ?? (recordType == .question)
@@ -2282,7 +2302,7 @@ struct StudyRecord: Codable, Equatable, Identifiable {
         self.rootRecordID = rootRecordID
         self.followUpDepth = followUpDepth
         self.source = source
-        if isFollowUp || isCustomQuestion { self.isPublic = false }
+        if isFollowUp { self.isPublic = false }
     }
 
     init(from decoder: Decoder) throws {
@@ -2300,10 +2320,11 @@ struct StudyRecord: Codable, Equatable, Identifiable {
         topic = try container.decodeIfPresent(String.self, forKey: .topic) ?? ""
         difficulty = try container.decodeIfPresent(Difficulty.self, forKey: .difficulty) ?? Difficulty(level: 5)
         answeredAt = try container.decodeIfPresent(Date.self, forKey: .answeredAt)
+        source = try container.decodeIfPresent(String.self, forKey: .source) ?? "manual"
         timeDisplay = try container.decodeIfPresent(StudyTimeDisplay.self, forKey: .timeDisplay)
         isPublic = try container.decodeIfPresent(Bool.self, forKey: .isPublic)
             ?? backendBooleanContainer.decodeIfPresent(Bool.self, forKey: .publicValue)
-            ?? (recordType == .question)
+            ?? (recordType == .question && source != "custom_question")
         likeCount = try container.decodeIfPresent(Int.self, forKey: .likeCount) ?? 0
         commentCount = try container.decodeIfPresent(Int.self, forKey: .commentCount) ?? 0
         viewCount = try container.decodeIfPresent(Int.self, forKey: .viewCount) ?? 0
@@ -2322,9 +2343,8 @@ struct StudyRecord: Codable, Equatable, Identifiable {
         parentRecordID = try container.decodeIfPresent(String.self, forKey: .parentRecordID)
         rootRecordID = try container.decodeIfPresent(String.self, forKey: .rootRecordID)
         followUpDepth = try container.decodeIfPresent(Int.self, forKey: .followUpDepth) ?? 0
-        source = try container.decodeIfPresent(String.self, forKey: .source) ?? "manual"
-        if isFollowUp || isCustomQuestion { isPublic = false }
-        if isCustomQuestion { gradingResult = nil }
+        if isFollowUp { isPublic = false }
+        if isCustomQuestion { difficulty = nil; gradingResult = nil }
         if recordType == .voiceTutor {
             guard voiceRecord != nil, questionStatus == .completed, gradingResult == nil,
                   gradingRequestID == nil, gradingStatus == nil,
@@ -2355,9 +2375,9 @@ struct StudyRecord: Codable, Equatable, Identifiable {
             answer: answer,
             gradingResult: gradingResult,
             topic: topic,
-            difficultyLevel: difficulty.level,
+            difficultyLevel: difficulty?.level ?? 5,
             status: isVoiceRecord ? "completed" : "graded",
-            source: isVoiceRecord ? "voice_tutor" : "record",
+            source: isVoiceRecord ? "voice_tutor" : (isCustomQuestion ? source : "record"),
             createdAt: question.createdAt,
             answeredAt: answeredAt,
             author: author,
@@ -2510,7 +2530,7 @@ enum StudyAnswerPresentationPolicy {
             record.gradingStatus == .completed {
             return .completed
         }
-        if record.gradingStatus == .failed {
+        if record.hasFailedGrading {
             return .failed
         }
         if record.questionStatus == .grading,
@@ -2572,7 +2592,7 @@ struct DeletedStudyRecordMarker: Codable, Equatable, Identifiable {
         if record.isFollowUp || record.isCustomQuestion { return "record|\(record.id)" }
         return [
             record.topic.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-            String(record.difficulty.level),
+            record.difficulty.map { String($0.level) } ?? "",
             normalizedQuestionText(record.question.question)
         ].joined(separator: "|")
     }
@@ -3159,8 +3179,11 @@ struct AppStrings {
     var multipleChoiceQuestion: String { text("객관식", "Multiple choice", "選択式") }
     var mixedQuestionFormats: String { text("혼합", "Mixed", "ミックス") }
     var questionFormatHelp: String { text("예약·새 질문에 적용됩니다. 혼합은 두 형식을 같은 확률로 생성합니다.", "Applies to scheduled and new questions. Mixed gives both formats an equal chance.", "定期配信と新しい問題に適用されます。ミックスは両方の形式を同じ確率で生成します。") }
-    var chooseAnswer: String { text("선택하면 답변이 제출됩니다. 제출 후 변경할 수 없습니다.", "Tap an option to submit. Your answer cannot be changed.", "選択すると回答を送信します。送信後は変更できません。") }
+    var submitChoice: String { text("답변 제출", "Submit answer", "回答を送信") }
     var selectedAnswer: String { text("내 선택", "Your choice", "自分の回答") }
+    var answerExpanded: String { text("펼쳐짐", "Expanded", "展開中") }
+    var answerCollapsed: String { text("접힘", "Collapsed", "折りたたみ中") }
+    var selectedAnswerIsCorrect: String { text("선택한 답이 정답입니다.", "Your answer is correct.", "選んだ回答は正解です。") }
     var correctAnswer: String { text("정답", "Correct answer", "正解") }
     var choiceUnavailable: String { text("선택지를 불러오지 못했습니다. 다시 시도하세요.", "Could not load the options. Please retry.", "選択肢を読み込めませんでした。もう一度お試しください。") }
     var choiceSubmissionFailed: String { text("답변을 확인하지 못했습니다. 같은 선택으로 다시 시도하세요.", "Could not confirm your answer. Retry the same choice.", "回答を確認できませんでした。同じ選択肢で再試行してください。") }
@@ -3175,15 +3198,15 @@ struct AppStrings {
     }
 
     var followUpQuestion: String { text("꼬리질문 받기", "Get a follow-up", "追加問題を受け取る") }
-    var customQuestionTag: String { text("사용자 생성 질문", "Custom question", "ユーザー作成の問題") }
-    var createCustomQuestion: String { text("직접 질문 만들기", "Write your own question", "自分で問題を作る") }
-    var customQuestionHelp: String { text("질문과 답변을 직접 작성해 비공개로 저장합니다. 채점하거나 질문 횟수를 사용하지 않습니다.", "Write and privately save your own question and answer. There is no grading or question quota charge.", "問題と回答を自分で書いて非公開で保存します。採点や問題回数の消費はありません。") }
+    var customPublicDefault: String { text("새 질문과 답변 기본 공개", "Make new Q&A public", "新しい質問と回答を公開") }
+    var getQuestion: String { text("질문 받기", "Get a question", "質問を受け取る") }
+    var writeOwnQA: String { text("직접 작성", "Write your own", "自分で書く") }
+    var customRecordDestination: String { text("저장할 스터디 선택", "Choose a study", "保存先の学習を選択") }
+    var editCustomQuestion: String { text("수정", "Edit", "編集") }
+    var customQuestionUpdateFailed: String { text("수정 내용을 저장하지 못했습니다. 다시 시도해 주세요.", "Couldn’t save changes. Please try again.", "変更を保存できませんでした。もう一度お試しください。") }
     var customQuestionPrompt: String { text("학습할 질문", "Question to study", "学習する問題") }
     var customQuestionAnswer: String { text("내가 작성한 답변", "Your answer", "自分で書いた回答") }
-    var customQuestionSaved: String { text("질문과 답변을 저장했습니다.", "Your question and answer are saved.", "問題と回答を保存しました。") }
-    var customQuestionLengthHelp: String { text("질문은 4,000자, 답변은 12,000자까지 입력할 수 있습니다.", "Up to 4,000 characters for the question and 12,000 for the answer.", "問題は4,000文字、回答は12,000文字まで入力できます。") }
-    var followUpQuotaNotice: String { text("질문 1회를 사용합니다. 원래 문제당 최대 2회까지 이어 풀 수 있습니다.", "Uses 1 question. Up to 2 follow-ups per original question.", "問題を1回使用します。元の問題につき2回まで続けられます。") }
-    var followUpPracticeNotice: String { text("비공개 추가 학습입니다. 원래 점수와 실력·성장 통계는 바뀌지 않습니다.", "Private extra practice. Your original score and ability and growth statistics stay unchanged.", "非公開の追加学習です。元の点数と実力・成長の統計は変わりません。") }
+    var customQuestionSaved: String { text("저장했습니다.", "Saved.", "保存しました。") }
     var followUpLimitReached: String { text("이 문제의 꼬리질문 2회를 모두 마쳤습니다.", "You have completed both follow-ups for this question.", "この問題の追加学習を2回とも完了しました。") }
     var followUpUnavailable: String { text("가장 최근 답변의 채점을 마친 뒤 이어 풀 수 있습니다.", "Finish grading the latest answer to continue.", "最新の回答の採点が完了すると続けられます。") }
     var studyThreadLoadFailed: String { text("이전 대화를 불러오지 못했습니다.", "Could not load the earlier conversation.", "前の会話を読み込めませんでした。") }
@@ -3211,6 +3234,9 @@ struct AppStrings {
     var gradingJudging: String { text("채점 기준에 따라 판정하고 있습니다.", "Judging against the rubric.") }
     var gradingAdjudicating: String { text("판정 결과를 다시 검증하고 있습니다.", "Verifying the grading decision.") }
     var gradingCompleted: String { text("채점이 완료됐습니다.", "Grading completed.") }
+    var gradingInProgressLabel: String { text("채점 중", "Grading", "採点中") }
+    var gradingFailedLabel: String { text("채점 실패", "Grading failed", "採点失敗") }
+    var savedAnswerGradingFailed: String { text("답변은 저장됐지만 채점을 완료하지 못했습니다.", "Your answer was saved, but grading could not be completed.", "回答は保存されましたが、採点を完了できませんでした。") }
     var gradingFailed: String { text("채점을 완료하지 못했습니다. 다시 시도해 주세요.", "Grading could not be completed. Please try again.") }
     var answerAlreadySubmitted: String {
         text(
@@ -3282,8 +3308,9 @@ struct AppStrings {
     var statisticsGuestPreviewTitle: String { text("성장을 한눈에", "See your growth at a glance") }
     var statisticsGuestPreviewSubtitle: String {
         text(
-            "정답률과 난이도 변화를 주제별로 차분하게 보여드려요.",
-            "Follow accuracy and difficulty changes for each topic."
+            "주제별 답변 수와 레벨, 평균 점수를 확인하세요.",
+            "See your answer count, level, and average score for each topic.",
+            "トピックごとの回答数、レベル、平均点を確認できます。"
         )
     }
     var guestWeeklySummary: String { text("이번 주 요약", "This week") }
@@ -4870,7 +4897,7 @@ struct AppStrings {
         text("\(measured)/\(total)개 주제 측정", "\(measured)/\(total) topics measured", "\(measured)/\(total)件のトピックを測定")
     }
     func growthAnswerCount(_ count: Int) -> String {
-        text("답변 \(count)개", "\(count) answers", "回答\(count)件")
+        text("답변 \(count)개", count == 1 ? "1 answer" : "\(count) answers", "回答\(count)件")
     }
     var thisMonth: String { text("이번 달", "This Month") }
     var selectedYear: String { text("선택 연도", "Selected Year") }
@@ -4878,7 +4905,7 @@ struct AppStrings {
     var answersUnit: String { text("개", "answers") }
     var noActivityYet: String { text("아직 활동이 없습니다", "No activity yet") }
     func streakValue(_ days: Int) -> String { text("\(days)일", "\(days)d", "\(days)日") }
-    func monthSummary(days: Int) -> String { text("\(days)일 학습", "\(days) active days", "\(days)日学習") }
+    func monthSummary(days: Int) -> String { text("\(days)일 학습", days == 1 ? "1 active day" : "\(days) active days", "\(days)日学習") }
     func monthSummaryWithTopic(days: Int, topic: String) -> String {
         text("\(days)일 · \(topic)", "\(days)d · \(topic)", "\(days)日 · \(topic)")
     }
@@ -5329,17 +5356,11 @@ struct AppStrings {
     var tipMe: String { text("응원하기", "Tip Me") }
     var supportDeveloper: String { text("개발자 응원", "Support developer") }
     var explanation: String { text("해설", "Explanation") }
+    var annualSummary: String { text("연간 요약", "Annual summary", "年間のまとめ") }
+    var totalAnswersLabel: String { text("총 답변", "Total answers", "回答数") }
+    var statsAnswerCount: String { text("답변 수", "Answers", "回答数") }
+    var statsAverageScore: String { text("평균 점수", "Avg. score", "平均点") }
     var statsByTopic: String { text("주제별 통계", "Stats by Topic") }
-    func currentTopicLevel(_ level: String) -> String {
-        text("레벨: \(level)", "Level: \(level)", "レベル：\(level)")
-    }
-    func topicLevelRange(_ start: String, _ end: String, average: Int, count: Int) -> String {
-        text(
-            "범위: \(start)-\(end) · \(count)개",
-            "Range: \(start)-\(end) · \(count)",
-            "範囲：\(start)-\(end) · \(count)件"
-        )
-    }
     func groupedTopics(_ topics: String) -> String { text("묶인 주제: \(topics)", "Grouped topics: \(topics)", "グループ化されたトピック：\(topics)") }
     var notEnoughStats: String { text("통계를 만들려면 채점 기록이 더 필요합니다.", "Grade more answers to build insights.") }
     func itemCount(_ count: Int) -> String { text("\(count)개", "\(count)", "\(count)件") }

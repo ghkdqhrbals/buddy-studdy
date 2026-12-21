@@ -107,7 +107,7 @@ final class NotificationLandingCoordinator {
     @discardableResult
     func land(userInfo: [AnyHashable: Any], replyText: String? = nil) async -> Bool {
         if let notificationID = StudyNotificationPayload.appNotificationID(from: userInfo) {
-            Task { @MainActor in
+            Task { @MainActor [appState] in
                 await appState.recordNotificationOpen(notificationID: notificationID, source: .push)
                 await appState.markNotificationRead(notificationID: notificationID)
             }

@@ -2,6 +2,8 @@ import Foundation
 
 @MainActor
 protocol RecordsRepository {
+    func updateCustomQuestion(registration: RemotePushRegistration, recordID: String, draft: CustomQuestionDraft) async throws -> StudyRecord
+
     #if os(iOS)
     func fetchStudyLearningRecords(
         registration: RemotePushRegistration, studyID: Int, scope: StudyLearningRecordScope,

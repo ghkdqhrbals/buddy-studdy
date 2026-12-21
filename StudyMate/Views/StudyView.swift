@@ -13,7 +13,7 @@ struct StudyView: View {
     @State private var showsPendingLimitHelp = false
     @State private var editingStudyRoom: BackendStudyRoom?
     @State private var showsCustomQuestionComposer = false
-    @State private var savedCustomQuestion: StudyRecord?
+    @State private var editingCustomQuestion: StudyRecord?
     @State private var selectedTreeRootID: Int?
     @State private var choiceSubmissionError: String?
     @State private var answerSubmissionTask: Task<Void, Never>?
@@ -38,6 +38,8 @@ struct StudyView: View {
 
     var body: some View {
         let strings = appState.strings
+        let record = selectedStudyRecord
+        let isPreparingQuestion = appState.isGeneratingQuestion(categoryID: targetCategoryID)
 
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -58,8 +60,13 @@ struct StudyView: View {
                     notificationLandingInlineView(message: notificationLandingMessage, strings: strings)
                 }
 
+                if isPreparingQuestion, record.map({ !appState.isGeneratingFollowUp(for: $0) }) ?? true {
+                    QuestionPreparationCard(title: strings.fetchingQuestion, detail: strings.fetchingQuestionDescription)
+                        .padding(.top, 4)
+                }
+
                 Group {
-                    if let record = selectedStudyRecord {
+                    if let record {
                         let isGradingAnswer = appState.isAnswerGradingInProgress(for: record)
                         StudyThreadHistorySection(
                             records: appState.studyThread(containing: record).filter { $0.followUpDepth < record.followUpDepth },
@@ -71,7 +78,7 @@ struct StudyView: View {
                                 .foregroundStyle(.secondary)
                         }
                         if record.isCustomQuestion {
-                            CustomQuestionConversation(record: record, strings: strings)
+                            CustomQuestionConversation(record: record)
                         } else if record.isFollowUp && record.questionStatus == .skipped {
                             SkippedFollowUpConversation(record: record, strings: strings)
                         } else {
@@ -81,6 +88,7 @@ struct StudyView: View {
                             showsHint: $showsHint,
                             submittedAnswer: StudyAnswerPresentationPolicy.submittedAnswer(for: record),
                             gradingResult: record.gradingResult,
+                            hasFailedGrading: record.hasFailedGrading,
                             isGradingAnswer: isGradingAnswer,
                             isResolvingAnswerState: isResolvingInitialAnswerState,
                             gradingStatusMessage: appState.gradingPresentationMessage(for: record),
@@ -98,16 +106,15 @@ struct StudyView: View {
                             onSkip: {
                                 appState.skipStudyRoomRecord(record)
                             },
-                            choiceIntent: appState.studyChoiceIntent(for: record),
+                            choiceDraft: appState.studyChoiceDraft(for: record),
                             choiceError: choiceSubmissionError,
-                            onChoose: { submitChoice(record, optionID: $0) }
+                            onDraftChoice: { appState.selectStudyChoice($0, for: record) },
+                            onSubmitChoice: { submitChoice(record, optionID: $0) }
                             )
+                            .id(record.id)
                             StudyFollowUpActions(record: record)
                         }
-                    } else if appState.isGeneratingQuestion(categoryID: targetCategoryID) {
-                        questionLoadingMessage(strings: strings)
-                            .padding(.top, 4)
-                    } else {
+                    } else if !isPreparingQuestion {
                         noQuestionView(strings: strings)
                             .frame(maxWidth: .infinity, minHeight: 140)
                     }
@@ -182,23 +189,13 @@ struct StudyView: View {
                 }
             }
         }
-        .sheet(isPresented: $showsCustomQuestionComposer) {
-            if let room = selectedBackendStudyRoom {
-                CustomQuestionComposer(studyID: room.id) { record in
-                    savedCustomQuestion = record
-                }
-            }
+        .sheet(item: $editingCustomQuestion) { record in
+            CustomQuestionComposer(mode: .edit(record))
         }
-        .navigationDestination(isPresented: Binding(
-            get: { savedCustomQuestion != nil },
-            set: { if !$0 { savedCustomQuestion = nil } }
-        )) {
-            if let record = savedCustomQuestion {
-                StudyRecordDetailView(record: record, refreshesRecordOnAppear: false)
-                    .padding(.horizontal, 16)
-                    .navigationTitle(strings.customQuestionTag)
-            }
-        }
+        .modifier(CustomRecordCreation(
+            isPresented: $showsCustomQuestionComposer,
+            studyID: selectedBackendStudyRoom?.id ?? targetCategoryID.flatMap(Int.init)
+        ))
         .alert(strings.pendingQuestionLimitTitle, isPresented: $showsPendingLimitHelp) {
             Button(strings.done, role: .cancel) {}
         } message: {
@@ -292,43 +289,6 @@ struct StudyView: View {
             }
         }
         #endif
-    }
-
-    private func questionLoadingMessage(strings: AppStrings) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(Color.green.opacity(0.16))
-
-                ProgressView()
-                    .controlSize(.small)
-                    .tint(.green)
-            }
-            .frame(width: 40, height: 40)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(strings.fetchingQuestion)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.primary)
-
-                Text(strings.fetchingQuestionDescription)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.vertical, 14)
-        .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.green.opacity(0.09))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.green.opacity(0.28), lineWidth: 1)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(strings.fetchingQuestion). \(strings.fetchingQuestionDescription)")
     }
 
     private var canSubmitAnswer: Bool {
@@ -429,32 +389,25 @@ struct StudyView: View {
     }
 
     private func toolbarNewQuestionButton(strings: AppStrings) -> some View {
-        Button {
-            requestNewQuestion()
-        } label: {
-            #if os(iOS)
-            MobileToolbarIconButtonLabel(systemName: "plus")
-            #else
-            Image(systemName: "plus")
-            #endif
-        }
-        .buttonStyle(.plain)
-        .disabled(appState.isGeneratingQuestion)
-        .opacity(appState.isGeneratingQuestion || hasReachedPendingQuestionLimit ? 0.55 : 1)
-        .accessibilityLabel(appState.isGeneratingQuestion ? strings.fetchingQuestion : strings.newQuestion)
-        .accessibilityHint(hasReachedPendingQuestionLimit ? strings.pendingQuestionLimitMessage : "")
+        StudyAddMenu(
+            strings: strings,
+            isGenerating: appState.isGeneratingQuestion,
+            onRequest: requestNewQuestion,
+            onWrite: { showsCustomQuestionComposer = true }
+        )
     }
 
     private func studyOptionsMenu(strings: AppStrings) -> some View {
         Menu {
             if let room = selectedBackendStudyRoom {
-                Button {
-                    showsCustomQuestionComposer = true
-                } label: {
-                    Label(strings.createCustomQuestion, systemImage: "square.and.pencil")
+                if let record = selectedStudyRecord, record.isCustomQuestion {
+                    Button {
+                        editingCustomQuestion = record
+                    } label: {
+                        Label(strings.editCustomQuestion, systemImage: "pencil")
+                    }
+                    Divider()
                 }
-
-                Divider()
                 Button {
                     editingStudyRoom = room
                 } label: {
@@ -634,6 +587,32 @@ struct StudyView: View {
     }
 }
 
+struct QuestionPreparationCard: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let title: String
+    var detail: String? = nil
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ProgressView()
+                .tint(colorScheme.contrastInk)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.subheadline.weight(.semibold))
+                if let detail {
+                    Text(detail).font(.footnote)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(colorScheme.contrastInk)
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(colorScheme.contrastFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct MarkdownMessageText: View {
     var markdown: String
     var fillsWidth = true
@@ -642,6 +621,7 @@ struct MarkdownMessageText: View {
         #if os(iOS)
         MarkdownUI.Markdown(markdown)
             .markdownImageProvider(.asset)
+            .markdownTextStyle(\.link) { UnderlineStyle(.single) }
             .environment(
                 \.openURL,
                 OpenURLAction { url in
@@ -672,6 +652,7 @@ enum ConversationBubblePalette {
         #endif
     }
 
+    static let answerBackground = Color.primary.opacity(0.07)
     static let incomingBorder = Color.clear
 }
 
@@ -724,6 +705,7 @@ private struct StudyConversationSection<AnswerEditorContent: View>: View {
     @Binding var showsHint: Bool
     var submittedAnswer: String?
     var gradingResult: GradingResult?
+    var hasFailedGrading: Bool
     var isGradingAnswer: Bool
     var isResolvingAnswerState: Bool
     var gradingStatusMessage: String?
@@ -734,19 +716,20 @@ private struct StudyConversationSection<AnswerEditorContent: View>: View {
     @ViewBuilder var answerEditor: () -> AnswerEditorContent
     var onSubmit: () -> Void
     var onSkip: () -> Void
-    var choiceIntent: String? = nil
+    var choiceDraft: StudyAnswerDraft? = nil
     var choiceError: String? = nil
-    var onChoose: ((String) -> Void)? = nil
+    var onDraftChoice: ((String) -> Void)? = nil
+    var onSubmitChoice: ((String) -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            StudyChatBubble(role: .tutor) {
+            StudyChatBubble(role: .tutor, fullWidth: question.questionFormat == .multipleChoice) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .top, spacing: 10) {
                         MarkdownMessageText(markdown: question.question)
                             .font(.body)
                             .foregroundStyle(.primary)
-                            .tint(.accentColor)
+                            .tint(.primary)
                             .textSelection(.enabled)
 
                         ZStack {
@@ -773,24 +756,26 @@ private struct StudyConversationSection<AnswerEditorContent: View>: View {
                     hintView
                     if question.questionFormat == .multipleChoice, let choice = question.multipleChoice {
                         MultipleChoiceOptionsView(choice: choice, strings: strings,
-                            isPending: isGradingAnswer || isResolvingAnswerState || !allowsAnswerEditing || onChoose == nil,
-                            intent: choiceIntent, errorMessage: choiceError) { onChoose?($0) }
+                            gradingExplanation: gradingResult?.explanation,
+                            isPending: isGradingAnswer || isResolvingAnswerState || !allowsAnswerEditing || onSubmitChoice == nil,
+                            intent: choiceDraft?.selectedOptionId, errorMessage: choiceError,
+                            savedDraftID: choiceDraft?.unsubmittedOptionID, onDraftChange: onDraftChoice) { onSubmitChoice?($0) }
                     }
                 }
             }
 
-            if !isResolvingAnswerState,
+            if !isResolvingAnswerState, !question.displaysSelectedChoice,
                let displayedLearnerAnswer {
                 StudyChatBubble(role: .learnerAnswer) {
                     MarkdownMessageText(markdown: displayedLearnerAnswer, fillsWidth: false)
                         .font(.body)
-                        .foregroundStyle(.white)
-                        .tint(.white)
+                        .foregroundStyle(.primary)
+                        .tint(.primary)
                         .textSelection(.enabled)
                         .multilineTextAlignment(.leading)
                         .padding(.vertical, 10)
                         .padding(.horizontal, 13)
-                        .background(Color.green.opacity(0.92), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .background(ConversationBubblePalette.answerBackground, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
             } else if allowsAnswerEditing && question.questionFormat == .freeText && !isResolvingAnswerState &&
                         gradingResult == nil &&
@@ -829,7 +814,13 @@ private struct StudyConversationSection<AnswerEditorContent: View>: View {
                 .accessibilityLabel(gradingStatusMessage)
             }
 
-            if let gradingResult {
+            if hasFailedGrading {
+                Text(strings.savedAnswerGradingFailed)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            if !question.displaysSelectedChoice, let gradingResult {
                 StudyChatBubble(role: .feedback) {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
@@ -872,13 +863,13 @@ private struct StudyConversationSection<AnswerEditorContent: View>: View {
                 .buttonStyle(.borderless)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .tint(.accentColor)
+                .tint(.primary)
 
                 if showsHint {
                     MarkdownMessageText(markdown: hint)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .tint(.accentColor)
+                        .tint(.primary)
                         .textSelection(.enabled)
                         .lineLimit(nil)
                 }
@@ -928,6 +919,7 @@ private enum StudyChatBubbleRole: Equatable {
 
 private struct StudyChatBubble<Content: View>: View {
     var role: StudyChatBubbleRole
+    var fullWidth = false
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -956,7 +948,7 @@ private struct StudyChatBubble<Content: View>: View {
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
 
-            if role != .learnerInput && role != .learnerAnswer {
+            if !fullWidth && role != .learnerInput && role != .learnerAnswer {
                 Spacer(minLength: 34)
             }
         }
@@ -1131,6 +1123,7 @@ struct StudyThreadHistorySection: View {
                     showsHint: .constant(false),
                     submittedAnswer: record.answer,
                     gradingResult: record.gradingResult,
+                    hasFailedGrading: record.hasFailedGrading,
                     isGradingAnswer: false,
                     isResolvingAnswerState: false,
                     gradingStatusMessage: nil,
@@ -1169,11 +1162,7 @@ struct StudyFollowUpActions: View {
                     Text(message).font(.caption).foregroundStyle(.red)
                 }
                 if appState.isGeneratingFollowUp(for: record) {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text(strings.fetchingQuestion).font(.subheadline)
-                    }
-                    .accessibilityElement(children: .combine)
+                    QuestionPreparationCard(title: strings.fetchingQuestion)
                 } else if record.followUpDepth >= StudyFollowUpPolicy.maximumDepth {
                     Text(strings.followUpLimitReached)
                         .font(.subheadline.weight(.medium))
@@ -1185,31 +1174,23 @@ struct StudyFollowUpActions: View {
                             .font(.subheadline.weight(.semibold))
                     }
                     .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
+                    .tint(.primary)
                     .disabled(appState.isGeneratingQuestion || !appState.hasLoadedStudyThread(record))
-                    Text(strings.followUpQuotaNotice)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                Text(strings.followUpPracticeNotice)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.leading, 52)
-            .padding(.top, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
 
 struct CustomQuestionConversation: View {
     var record: StudyRecord
-    var strings: AppStrings
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(strings.customQuestionTag)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
             StudyChatBubble(role: .tutor) {
                 MarkdownMessageText(markdown: record.question.question)
                     .textSelection(.enabled)
@@ -1219,7 +1200,7 @@ struct CustomQuestionConversation: View {
                     MarkdownMessageText(markdown: answer, fillsWidth: false)
                         .textSelection(.enabled)
                         .padding(12)
-                        .background(Color.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+                        .background(ConversationBubblePalette.answerBackground, in: RoundedRectangle(cornerRadius: 16))
                 }
             }
         }
@@ -1244,11 +1225,181 @@ struct SkippedFollowUpConversation: View {
     }
 }
 
+struct StudyAddMenu: View {
+    let strings: AppStrings
+    let isGenerating: Bool
+    let onRequest: () -> Void
+    let onWrite: () -> Void
+
+    var body: some View {
+        Menu {
+            Button(action: onRequest) {
+                Label(strings.getQuestion, systemImage: "sparkles")
+            }
+            .disabled(isGenerating)
+            Button(action: onWrite) {
+                Label(strings.writeOwnQA, systemImage: "square.and.pencil")
+            }
+        } label: {
+            MobileToolbarIconButtonLabel(systemName: "plus")
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(strings.add)
+        .accessibilityIdentifier("study.add")
+    }
+}
+
+struct CustomRecordCreation: ViewModifier {
+    @EnvironmentObject private var appState: AppState
+    @Binding var isPresented: Bool
+    var studyID: Int?
+    @State private var savedCustomQuestion: StudyRecord?
+    @State private var editingSavedQuestion: StudyRecord?
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $isPresented) {
+                if let studyID, studyID > 0 {
+                    CustomQuestionComposer(mode: .create(studyID)) { savedCustomQuestion = $0 }
+                } else {
+                    CustomRecordDestinationSheet { savedCustomQuestion = $0 }
+                }
+            }
+            .navigationDestination(isPresented: Binding(
+                get: { savedCustomQuestion != nil },
+                set: { if !$0 { savedCustomQuestion = nil } }
+            )) {
+                if let record = savedCustomQuestion {
+                    StudyRecordDetailView(record: record, refreshesRecordOnAppear: false)
+                        .padding(.horizontal, 16)
+                        .navigationTitle(appState.strings.recordDetail)
+                        .toolbar {
+                            ToolbarItem(placement: .primaryAction) {
+                                Button(appState.strings.editCustomQuestion) { editingSavedQuestion = record }
+                            }
+                        }
+                        .sheet(item: $editingSavedQuestion) { original in
+                            CustomQuestionComposer(mode: .edit(original)) { savedCustomQuestion = $0 }
+                        }
+                }
+            }
+    }
+}
+
+struct CustomRecordAddButton: View {
+    var strings: AppStrings
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(strings.writeOwnQA, systemImage: "square.and.pencil")
+                .font(.subheadline.weight(.semibold))
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("customRecord.add")
+    }
+}
+
+struct CustomRecordDestinationSheet: View {
+    @EnvironmentObject private var appState: AppState
+    @State private var selectedStudyID: Int?
+    var onSave: (StudyRecord) -> Void
+
+    var body: some View {
+        let rooms = appState.backendStudyRooms
+        if let studyID = selectedStudyID ?? (rooms.count == 1 ? rooms.first?.id : nil) {
+            CustomQuestionComposer(mode: .create(studyID), onSave: onSave)
+                .id(studyID)
+        } else {
+            StudyDestinationPicker(title: appState.strings.customRecordDestination) { selectedStudyID = $0 }
+        }
+    }
+}
+
+struct StudyDestinationPicker: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    var onAddStudy: (() -> Void)?
+    let onSelect: (Int) -> Void
+
+    var body: some View {
+        let rooms = appState.backendStudyRooms
+        NavigationStack {
+            List {
+                switch MobileHomeStudyPresentationPolicy.resolve(
+                    hasContent: !rooms.isEmpty,
+                    loadState: appState.backendStudyLoadState
+                ) {
+                case .loading:
+                    ProgressView().frame(maxWidth: .infinity)
+                case .loadFailure:
+                    Text(appState.strings.unableToLoadStudies)
+                    Button(appState.strings.retry) {
+                        Task { await appState.loadCustomRecordDestinationsIfNeeded() }
+                    }
+                case .empty:
+                    Text(appState.strings.noStudyCategoryHelp)
+                    if onAddStudy == nil {
+                        Button(appState.strings.studyCategories) {
+                            dismiss()
+                            appState.openRoute(.studyList)
+                        }
+                    }
+                case .content:
+                    ForEach(rooms) { room in
+                        Button(room.topic) { onSelect(room.id) }
+                            .accessibilityIdentifier("customRecord.destination.\(room.id)")
+                    }
+                }
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .task { await appState.loadCustomRecordDestinationsIfNeeded() }
+            .toolbar {
+                if let onAddStudy {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(appState.strings.newStudyCategory, action: onAddStudy)
+                    }
+                }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(appState.strings.cancel) { dismiss() }
+                }
+            }
+        }
+        .tint(.primary)
+    }
+}
+
 struct CustomQuestionComposer: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
-    var studyID: Int
-    var onSave: (StudyRecord) -> Void
+    enum Mode {
+        case create(Int)
+        case edit(StudyRecord)
+    }
+
+    let mode: Mode
+    var onSave: (StudyRecord) -> Void = { _ in }
+
+    private var title: String {
+        switch mode {
+        case .create: appState.strings.writeOwnQA
+        case .edit: appState.strings.editCustomQuestion
+        }
+    }
+
+    private var canSave: Bool {
+        guard draft.canSave, !isSaving else { return false }
+        switch mode {
+        case .create: return true
+        case .edit(let record):
+            return draft.question.trimmingCharacters(in: .whitespacesAndNewlines) != record.question.question ||
+                draft.answer.trimmingCharacters(in: .whitespacesAndNewlines) != record.answer
+        }
+    }
+
     @State private var draft = CustomQuestionDraft(language: .korean)
     @State private var ownerID: String?
     @State private var isSaving = false
@@ -1259,7 +1410,7 @@ struct CustomQuestionComposer: View {
         NavigationStack {
             composerForm
                 .disabled(isSaving)
-                .navigationTitle(appState.strings.createCustomQuestion)
+                .navigationTitle(title)
                 #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
                 .scrollDismissesKeyboard(.interactively)
@@ -1276,26 +1427,15 @@ struct CustomQuestionComposer: View {
 
     private var composerForm: some View {
         Form {
-            Section {
-                Text(appState.strings.customQuestionHelp)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            Section {
+            Section(appState.strings.customQuestionPrompt) {
                 TextEditor(text: $draft.question)
                     .frame(minHeight: 110)
                     .accessibilityLabel(appState.strings.customQuestionPrompt)
-            } header: {
-                Text(appState.strings.customQuestionPrompt)
             }
-            Section {
+            Section(appState.strings.customQuestionAnswer) {
                 TextEditor(text: $draft.answer)
                     .frame(minHeight: 170)
                     .accessibilityLabel(appState.strings.customQuestionAnswer)
-            } header: {
-                Text(appState.strings.customQuestionAnswer)
-            } footer: {
-                Text(appState.strings.customQuestionLengthHelp)
             }
             if let saveError {
                 Section {
@@ -1317,45 +1457,60 @@ struct CustomQuestionComposer: View {
             Button(action: save) {
                 if isSaving { ProgressView() } else { Text(appState.strings.save) }
             }
-            .disabled(!draft.canSave || isSaving)
+            .disabled(!canSave)
         }
     }
 
     private func loadDraft() {
         guard ownerID == nil else { return }
         ownerID = appState.customQuestionDraftOwnerID
-        draft = appState.customQuestionDraft(studyID: studyID)
+        switch mode {
+        case .create(let studyID):
+            draft = appState.customQuestionDraft(studyID: studyID)
+        case .edit(let record):
+            draft = CustomQuestionDraft(question: record.question.question, answer: record.answer ?? "", language: appState.settings.appLanguage)
+        }
     }
 
     private func preserveDraft() {
-        guard let ownerID, !hasSaved else { return }
+        guard case .create(let studyID) = mode, let ownerID, !hasSaved else { return }
         appState.saveCustomQuestionDraft(draft, studyID: studyID, ownerID: ownerID)
     }
 
     private func persistChangedDraft() {
         guard let ownerID, ownerID == appState.customQuestionDraftOwnerID, !isSaving else { return }
+        saveError = nil
+        guard case .create(let studyID) = mode else { return }
         // A changed payload starts a new intention; an unchanged retry keeps its accepted identity.
         let persisted = appState.customQuestionDraft(studyID: studyID)
-        if persisted.question != draft.question || persisted.answer != draft.answer {
+        if persisted != draft {
             draft.idempotencyKey = UUID().uuidString
         }
-        saveError = nil
         appState.saveCustomQuestionDraft(draft, studyID: studyID, ownerID: ownerID)
     }
 
     private func save() {
-        guard let ownerID, ownerID == appState.customQuestionDraftOwnerID, draft.canSave, !isSaving else { return }
+        guard let ownerID, ownerID == appState.customQuestionDraftOwnerID, canSave else { return }
         isSaving = true
         saveError = nil
         Task {
-            let record = await appState.createCustomQuestion(studyID: studyID, draft: draft, ownerID: ownerID)
+            let record: StudyRecord?
+            switch mode {
+            case .create(let studyID):
+                record = await appState.createCustomQuestion(studyID: studyID, draft: draft, ownerID: ownerID)
+            case .edit(let original):
+                record = await appState.updateCustomQuestion(original, draft: draft, ownerID: ownerID)
+            }
             guard ownerID == appState.customQuestionDraftOwnerID else { return }
             if let record {
                 hasSaved = true
                 onSave(record)
                 dismiss()
             } else {
-                saveError = appState.errorMessage ?? appState.strings.communityRequestFailed
+                switch mode {
+                case .create: saveError = appState.errorMessage ?? appState.strings.communityRequestFailed
+                case .edit: saveError = appState.strings.customQuestionUpdateFailed
+                }
             }
             isSaving = false
         }

@@ -189,7 +189,8 @@ struct CommunityUseCase {
         avatarColorSeed: String?,
         avatarMode: String? = nil,
         avatarConfig: [String: String]? = nil,
-        allowPublicQuestions: Bool? = nil
+        allowPublicQuestions: Bool? = nil,
+        customQuestionsPublicByDefault: Bool? = nil
     ) async throws -> CommunityUserProfile {
         try await repository.updateMyProfile(
             registration: registration,
@@ -199,7 +200,8 @@ struct CommunityUseCase {
             avatarColorSeed: avatarColorSeed,
             avatarMode: avatarMode,
             avatarConfig: avatarConfig,
-            allowPublicQuestions: allowPublicQuestions
+            allowPublicQuestions: allowPublicQuestions,
+            customQuestionsPublicByDefault: customQuestionsPublicByDefault
         )
     }
 

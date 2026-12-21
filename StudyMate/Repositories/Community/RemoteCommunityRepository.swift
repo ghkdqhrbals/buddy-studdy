@@ -189,7 +189,8 @@ struct RemoteCommunityRepository: CommunityRepository {
         avatarColorSeed: String?,
         avatarMode: String?,
         avatarConfig: [String: String]?,
-        allowPublicQuestions: Bool?
+        allowPublicQuestions: Bool?,
+        customQuestionsPublicByDefault: Bool?
     ) async throws -> CommunityUserProfile {
         try await backendClient.updateMyProfile(
             registration: registration,
@@ -199,7 +200,8 @@ struct RemoteCommunityRepository: CommunityRepository {
             avatarColorSeed: avatarColorSeed,
             avatarMode: avatarMode,
             avatarConfig: avatarConfig,
-            allowPublicQuestions: allowPublicQuestions
+            allowPublicQuestions: allowPublicQuestions,
+            customQuestionsPublicByDefault: customQuestionsPublicByDefault
         )
     }
 

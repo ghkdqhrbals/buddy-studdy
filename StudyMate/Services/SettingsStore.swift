@@ -517,13 +517,13 @@ final class SettingsStore {
         saveAnswerDraftsByRecordID(drafts)
     }
 
-    func loadChoiceDraft(recordID: String) -> String? {
-        loadAnswerDraftsByRecordID()[recordID]?.selectedOptionId
+    func loadStudyAnswerDraft(recordID: String) -> StudyAnswerDraft? {
+        loadAnswerDraftsByRecordID()[recordID]
     }
 
-    func saveChoiceDraft(_ optionID: String, recordID: String) {
+    func saveStudyAnswerDraft(_ draft: StudyAnswerDraft, recordID: String) {
         var drafts = loadAnswerDraftsByRecordID()
-        drafts[recordID] = StudyAnswerDraft(selectedOptionId: optionID)
+        drafts[recordID] = draft
         saveAnswerDraftsByRecordID(drafts)
     }
 

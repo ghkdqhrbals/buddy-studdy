@@ -136,6 +136,7 @@ struct MobileRootView: View {
                     .badge(appState.notificationUnreadCount)
                     .tag(AppTab.notifications)
                 }
+                .tint(appState.mobileVisibleTab == .records ? Color.primary : nil)
                 .background(Color(.systemBackground))
                 .onAppear {
                     appState.normalizeSelectedTabForMobile()
@@ -320,9 +321,14 @@ private struct MobileProtectedLoginGate: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            MobileRootLargeTitle(page.title(strings: strings))
-                .padding(.top, 6)
-                .padding(.bottom, 8)
+            HStack {
+                MobileRootLargeTitle(page.title(strings: strings))
+                if page == .records {
+                    CustomRecordAddButton(strings: strings, action: onLogin)
+                }
+            }
+            .padding(.top, 6)
+            .padding(.bottom, 8)
 
             MobileProtectedLoginPrompt(
                 page: page,
@@ -488,7 +494,9 @@ private struct MobileProtectedLoginPreview: View {
             if page == .records {
                 MobileGuestWeeklySummary(strings: strings)
             } else {
-                MobileGuestGrassSummary(strings: strings)
+                StatisticsTotals(answers: 42, topics: 3, days: 18, strings: strings)
+                    .padding(16)
+                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
             }
 
             VStack(alignment: .leading, spacing: 10) {
@@ -545,7 +553,7 @@ private struct MobileGuestWeeklySummary: View {
                 ForEach(Array([0.72, 0.88, 0.64, 1.0, 0.28, 0.18, 0.12].enumerated()), id: \.offset) { index, value in
                     VStack(spacing: 7) {
                         Capsule()
-                            .fill(index < 4 ? Color.green.opacity(0.82) : Color.secondary.opacity(0.14))
+                            .fill(index < 4 ? Color.primary : Color.secondary.opacity(0.14))
                             .frame(height: 7 + (30 * value))
 
                         Text(weekdayLabel(at: index))
@@ -566,87 +574,6 @@ private struct MobileGuestWeeklySummary: View {
         let korean = ["월", "화", "수", "목", "금", "토", "일"]
         let english = ["M", "T", "W", "T", "F", "S", "S"]
         return strings.language == .korean ? korean[index] : english[index]
-    }
-}
-
-private struct MobileGuestGrassSummary: View {
-    var strings: AppStrings
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .bottom, spacing: 0) {
-                MobileGuestMetric(
-                    title: strings.guestStudyDays,
-                    value: "18",
-                    suffix: strings.language == .korean ? "일" : ""
-                )
-
-                Divider()
-                    .frame(height: 44)
-
-                MobileGuestMetric(
-                    title: strings.guestTopicCount,
-                    value: "3",
-                    suffix: strings.language == .korean ? "개" : ""
-                )
-
-                Divider()
-                    .frame(height: 44)
-
-                MobileGuestMetric(
-                    title: strings.guestAverageScore,
-                    value: "80",
-                    suffix: strings.language == .korean ? "점" : ""
-                )
-            }
-
-            HStack(alignment: .top, spacing: 3) {
-                ForEach(0..<18, id: \.self) { week in
-                    VStack(spacing: 3) {
-                        ForEach(0..<7, id: \.self) { day in
-                            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                                .fill(grassColor(level: sampleLevel(week: week, day: day)))
-                                .frame(maxWidth: .infinity)
-                                .aspectRatio(1, contentMode: .fit)
-                        }
-                    }
-                }
-            }
-        }
-        .padding(18)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .accessibilityHidden(true)
-    }
-
-    private func sampleLevel(week: Int, day: Int) -> Int {
-        let value = (week * 11 + day * 7 + 3) % 13
-        switch value {
-        case 0...4:
-            return 0
-        case 5...7:
-            return 1
-        case 8...9:
-            return 2
-        case 10...11:
-            return 3
-        default:
-            return 4
-        }
-    }
-
-    private func grassColor(level: Int) -> Color {
-        switch level {
-        case 4:
-            return Color.green.opacity(0.92)
-        case 3:
-            return Color.green.opacity(0.72)
-        case 2:
-            return Color.green.opacity(0.52)
-        case 1:
-            return Color.green.opacity(0.30)
-        default:
-            return Color.secondary.opacity(0.13)
-        }
     }
 }
 
@@ -741,7 +668,7 @@ private struct MobileGuestRecordPreview: View {
 
                     Text("\(row.score)/100")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.green)
+                        .monospacedDigit()
                 }
                 .padding(14)
                 .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -755,42 +682,15 @@ private struct MobileGuestRecordPreview: View {
 private struct MobileGuestStatisticsPreview: View {
     var strings: AppStrings
 
-    private var rows: [(topic: String, progress: String, value: Double)] {
-        [
-            (strings.guestPreviewRecordTopicOne, strings.guestPreviewProgressOne, 0.86),
-            (strings.guestPreviewRecordTopicTwo, strings.guestPreviewProgressTwo, 0.64),
-            (strings.guestPreviewRecordTopicThree, strings.guestPreviewProgressThree, 0.76)
-        ]
-    }
-
     var body: some View {
         VStack(spacing: 0) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                VStack(alignment: .leading, spacing: 9) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(row.topic)
-                            .font(.subheadline.weight(.semibold))
-
-                        Spacer(minLength: 12)
-
-                        Text(row.progress)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    ProgressView(value: row.value)
-                        .tint(.green)
-                }
-                .padding(.vertical, 14)
-
-                if index < rows.count - 1 {
-                    Divider()
-                }
-            }
+            StatsTopicTableHeader(strings: strings, showsChevron: false)
+            StatsTopicSummaryRow(topic: strings.guestPreviewRecordTopicOne, count: 18, level: 7, average: 86, showsChevron: false, strings: strings)
+            Divider()
+            StatsTopicSummaryRow(topic: strings.guestPreviewRecordTopicTwo, count: 14, level: 4, average: 64, showsChevron: false, strings: strings)
+            Divider()
+            StatsTopicSummaryRow(topic: strings.guestPreviewRecordTopicThree, count: 10, level: 6, average: 76, showsChevron: false, strings: strings)
         }
-        .padding(.horizontal, 16)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .opacity(0.78)
         .accessibilityHidden(true)
     }
 }
@@ -848,7 +748,29 @@ private struct MobilePrimaryLoginButtonLabel: View {
     }
 }
 
+struct TermsSelectionMark: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @ScaledMetric(relativeTo: .body) private var diameter = 22.0
+    var isChecked: Bool
+
+    var body: some View {
+        ZStack {
+            if isChecked {
+                Circle().fill(colorScheme.contrastFill)
+                Image(systemName: "checkmark")
+                    .font(.system(size: diameter * 0.57, weight: .bold))
+                    .foregroundStyle(colorScheme.contrastInk)
+            } else {
+                Circle().strokeBorder(.secondary, lineWidth: 1.5)
+            }
+        }
+        .frame(width: diameter, height: diameter)
+        .accessibilityHidden(true)
+    }
+}
+
 private struct MobileRequiredTermsGateSheet: View {
+    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
     @State private var marketingAgreed = false
@@ -928,7 +850,7 @@ private struct MobileRequiredTermsGateSheet: View {
                         Spacer()
                         if isSavingAgreements {
                             ProgressView()
-                                .tint(.white)
+                                .tint(colorScheme.contrastInk)
                         } else {
                             Text(marketingTerms == nil ? strings.agreeAndStart : strings.agreeAllAndStart)
                                 .font(.headline.weight(.bold))
@@ -936,10 +858,11 @@ private struct MobileRequiredTermsGateSheet: View {
                         Spacer()
                     }
                     .frame(minHeight: 54)
-                    .foregroundStyle(.white)
-                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .foregroundStyle(colorScheme.contrastInk)
+                    .background(colorScheme.contrastFill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .opacity(termsOfService == nil || privacyPolicy == nil ? 0.45 : 1)
                 .disabled(isSavingAgreements || termsOfService == nil || privacyPolicy == nil)
 
                 Button {
@@ -980,31 +903,34 @@ private struct MobileRequiredTermsGateSheet: View {
         url: URL,
         togglesSelection: Bool = false
     ) -> some View {
-        Button {
-            if togglesSelection {
-                marketingAgreed.toggle()
-            } else {
-                legalWebRoute = MobileLegalWebRoute(url: url)
-            }
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(isChecked ? Color.accentColor : Color.secondary.opacity(0.45))
-                VStack(alignment: .leading, spacing: 4) {
+        let showDocument = { legalWebRoute = MobileLegalWebRoute(url: url) }
+        return HStack(spacing: 0) {
+            Button {
+                if togglesSelection {
+                    marketingAgreed.toggle()
+                } else {
+                    showDocument()
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    TermsSelectionMark(isChecked: isChecked)
                     Text(title)
                         .font(.body.weight(.semibold))
+                        .foregroundStyle(.primary)
                 }
-                Spacer()
-                Button {
-                    legalWebRoute = MobileLegalWebRoute(url: url)
-                } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .padding(.vertical, 14)
+            .accessibilityAddTraits(isChecked ? .isSelected : [])
+
+            Button(action: showDocument) {
+                Image(systemName: "chevron.right")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, height: 48)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("\(title), \(strings.details)")
         }
         .buttonStyle(.plain)
     }
@@ -1243,13 +1169,20 @@ private struct MobileHomeView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.openURL) private var openURL
     @State private var selectedHomeScope: HomeFeedScope = .all
+    @Environment(\.editMode) private var studyListEditMode
     @State private var isSelectingStudies = false
     @State private var selectedStudyCategoryIDs = Set<String>()
     @State private var showsSelectedStudiesDeleteConfirmation = false
     @State private var hasLoadedCommunityQuestions = false
     @State private var editingStudyCategory: StudyCategory?
     @State private var editingStudyRoom: BackendStudyRoom?
-    @State private var isAddingStudyCategory = false
+    private enum StudySheet: String, Identifiable {
+        case addStudy, requestQuestion
+        var id: String { rawValue }
+    }
+
+    @State private var studySheet: StudySheet?
+    @State private var showsCustomQuestionComposer = false
     @State private var newStudyInitialTitle = ""
     @State private var isShowingTopicSubscriptions = false
     @State private var selectedCommunityQuestionRoute: CommunityQuestionRoute?
@@ -1435,12 +1368,7 @@ private struct MobileHomeView: View {
 
     private var homeLayout: some View {
         VStack(alignment: .leading, spacing: 0) {
-            homeTitleHeader
             homeScopePickerHeader
-
-            if isSelectingStudies {
-                myStudySelectionBar
-            }
 
             if selectedHomeScope == .tree, appState.isCommunitySessionActive {
                 homeStudyTreeGraph
@@ -1466,12 +1394,13 @@ private struct MobileHomeView: View {
 
     var body: some View {
         homeLayout
-        .navigationTitle("")
+        .sensoryFeedback(.selection, trigger: isSelectingStudies) { _, selecting in selecting }
+        .navigationTitle(isSelectingStudies ? strings.selectedStudyCount(selectedStudyCategoryIDs.count) : "")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .mobileToolbarSearchable(
-            isPresented: isSearchVisible || !activeTrimmedSearchText.isEmpty,
+            isPresented: !isSelectingStudies && (isSearchVisible || !activeTrimmedSearchText.isEmpty),
             text: activeSearchText,
             prompt: strings.topicSearch,
             focus: $isSearchFocused
@@ -1500,6 +1429,25 @@ private struct MobileHomeView: View {
         }
         .toolbar {
             #if os(iOS)
+            if isSelectingStudies {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(areAllVisibleStudiesSelected ? strings.deselectAll : strings.selectAll) {
+                        toggleAllVisibleStudies()
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(strings.done) { endStudySelection() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(role: .destructive) {
+                        showsSelectedStudiesDeleteConfirmation = true
+                    } label: {
+                        Label(strings.deleteSelectedStudiesAction, systemImage: "trash")
+                            .labelStyle(.iconOnly)
+                    }
+                    .disabled(selectedStudyCategoryIDs.isEmpty)
+                }
+            }
             if #available(iOS 26.0, *) {
                 ToolbarItem(placement: .topBarLeading) {
                     if !isHomeSearchActive && !isSelectingStudies {
@@ -1523,20 +1471,6 @@ private struct MobileHomeView: View {
                     .sharedBackgroundVisibility(.hidden)
                 }
 
-                if shouldShowStudySelectionToolbarButton {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        homeStudySelectionToolbarButton(strings: strings)
-                    }
-                    .sharedBackgroundVisibility(.hidden)
-                }
-
-                if !isHomeSearchActive && !isSelectingStudies {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        homeVoiceCallToolbarButton
-                    }
-                    .sharedBackgroundVisibility(.hidden)
-                }
-
                 if !isSelectingStudies {
                     ToolbarItem(placement: .topBarTrailing) {
                         homeToolbarSearchControl(strings: strings)
@@ -1547,18 +1481,6 @@ private struct MobileHomeView: View {
                 if shouldShowHomeAddToolbarButton {
                     ToolbarItem(placement: .topBarTrailing) {
                         homeAddToolbarButton(strings: strings)
-                    }
-                }
-
-                if shouldShowStudySelectionToolbarButton {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        homeStudySelectionToolbarButton(strings: strings)
-                    }
-                }
-
-                if !isHomeSearchActive && !isSelectingStudies {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        homeVoiceCallToolbarButton
                     }
                 }
 
@@ -1686,21 +1608,32 @@ private struct MobileHomeView: View {
             }
             .environmentObject(appState)
         }
-        .sheet(isPresented: $isAddingStudyCategory, onDismiss: { newStudyInitialTitle = "" }) {
-            StudyEditorSheet(
-                navigationTitle: strings.newStudyCategory,
-                initialTitle: newStudyInitialTitle,
-                initialDifficulty: .beginner,
-                initialQuestionFormatPreference: .mixed,
-                strings: strings
-            ) { title, difficulty, _, formatPreference in
-                appState.addStudyCategory(
-                    title,
-                    difficulty: difficulty,
-                    customPrompt: nil,
-                    openAIModel: StudySettings.defaultOpenAIModel,
-                    questionFormatPreference: formatPreference ?? .mixed
-                )
+        .modifier(CustomRecordCreation(isPresented: $showsCustomQuestionComposer))
+        .sheet(item: $studySheet, onDismiss: { newStudyInitialTitle = "" }) { sheet in
+            switch sheet {
+            case .requestQuestion:
+                StudyDestinationPicker(title: strings.getQuestion, onAddStudy: {
+                    studySheet = .addStudy
+                }) { studyID in
+                    studySheet = nil
+                    appState.openStudyCategory(String(studyID), requestingQuestion: true)
+                }
+            case .addStudy:
+                StudyEditorSheet(
+                    navigationTitle: strings.newStudyCategory,
+                    initialTitle: newStudyInitialTitle,
+                    initialDifficulty: .beginner,
+                    initialQuestionFormatPreference: .mixed,
+                    strings: strings
+                ) { title, difficulty, _, formatPreference in
+                    appState.addStudyCategory(
+                        title,
+                        difficulty: difficulty,
+                        customPrompt: nil,
+                        openAIModel: StudySettings.defaultOpenAIModel,
+                        questionFormatPreference: formatPreference ?? .mixed
+                    )
+                }
             }
         }
         .sheet(item: $editingStudyCategory) { category in
@@ -1879,7 +1812,7 @@ private struct MobileHomeView: View {
             !isHomeLoginPagePresented && !isShowingNotifications && !isShowingProfileSettings &&
             !isShowingVoiceTutor && !isPreparingProfile &&
             !isShowingSettings && !isShowingFeedback && !isShowingEmailSignIn &&
-            !isAddingStudyCategory && editingStudyCategory == nil && editingStudyRoom == nil &&
+            studySheet == nil && !showsCustomQuestionComposer && editingStudyCategory == nil && editingStudyRoom == nil &&
             pendingCommunityQuestionDeletion == nil && pendingCommunityQuestionReport == nil &&
             pendingCommunityUserBlock == nil && !isShowingAdvertisementSelectionExplanation &&
             advertisementReportTarget == nil && !showsSelectedStudiesDeleteConfirmation &&
@@ -1973,12 +1906,6 @@ private struct MobileHomeView: View {
         .accessibilityIdentifier("community-topic-subscriptions")
     }
 
-    private var homeTitleHeader: some View {
-        MobileRootLargeTitle(strings.tabHome)
-            .padding(.top, 6)
-            .padding(.bottom, 8)
-    }
-
     private var homeScopePickerHeader: some View {
         Picker(strings.homeFeedScope, selection: $selectedHomeScope) {
             ForEach(HomeFeedScope.allCases) { scope in
@@ -2045,6 +1972,7 @@ private struct MobileHomeView: View {
             personalStudyEmptyOrLoadingContent {
                 ForEach(filteredStudyCategories) { category in
                     myStudyCategoryRow(category)
+                        .moveDisabled(studyListEditMode?.wrappedValue != .active)
                 }
                 .onMove { offsets, destination in
                     guard trimmedHomeStudySearchText.isEmpty else {
@@ -2054,51 +1982,6 @@ private struct MobileHomeView: View {
                     appState.moveStudyCategories(from: offsets, to: destination)
                 }
             }
-        }
-    }
-
-    private var myStudySelectionBar: some View {
-        HStack(spacing: 14) {
-            Text(strings.selectedStudyCount(selectedStudyCategoryIDs.count))
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            Button {
-                toggleAllVisibleStudies()
-            } label: {
-                Image(
-                    systemName: areAllVisibleStudiesSelected
-                        ? "checkmark.circle.fill"
-                        : "checkmark.circle"
-                )
-                    .font(.body.weight(.semibold))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(areAllVisibleStudiesSelected ? strings.deselectAll : strings.selectAll)
-
-            Button(role: .destructive) {
-                showsSelectedStudiesDeleteConfirmation = true
-            } label: {
-                Image(systemName: "trash")
-                    .font(.body.weight(.semibold))
-            }
-            .buttonStyle(.plain)
-            .disabled(selectedStudyCategoryIDs.isEmpty)
-            .accessibilityLabel(strings.deleteSelectedStudiesAction)
-
-            Button {
-                endStudySelection()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.body.weight(.semibold))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(strings.cancel)
-        }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 10)
-        .overlay(alignment: .bottom) {
-            Divider()
         }
     }
 
@@ -2253,7 +2136,7 @@ private struct MobileHomeView: View {
                 Button {
                     AppAnalytics.firstStudyStarterSelected()
                     newStudyInitialTitle = topic
-                    isAddingStudyCategory = true
+                    studySheet = .addStudy
                 } label: {
                     HStack {
                         Text(topic)
@@ -2268,7 +2151,7 @@ private struct MobileHomeView: View {
             }
             Button(strings.newStudyCategory) {
                 newStudyInitialTitle = ""
-                isAddingStudyCategory = true
+                studySheet = .addStudy
             }
             .buttonStyle(.borderedProminent)
         }
@@ -2279,50 +2162,19 @@ private struct MobileHomeView: View {
 
     @ViewBuilder
     private func myStudyCategoryRow(_ category: StudyCategory) -> some View {
-        if isSelectingStudies {
-            Button {
-                toggleStudySelection(category.id)
-            } label: {
-                HStack(spacing: 10) {
-                    Image(
-                        systemName: selectedStudyCategoryIDs.contains(category.id)
-                            ? "checkmark.circle.fill"
-                            : "circle"
-                    )
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(
-                        selectedStudyCategoryIDs.contains(category.id)
-                            ? Color.accentColor
-                            : Color.secondary
-                    )
-
-                    MobileHomeCategoryRow(
-                        category: category,
-                        hasPendingQuestion: appState.pendingQuestionCount(for: category) > 0,
-                        strings: strings,
-                        showsDisclosureIndicator: false
-                    )
+        if let snapshot = studyOutlineSnapshot(for: category) {
+            MobileHomeStudyOutlineRow(
+                snapshot: snapshot,
+                strings: strings,
+                rootSelection: isSelectingStudies ? selectedStudyCategoryIDs.contains(category.id) : nil,
+                openingStudyID: appState.openingStudyCategoryID.flatMap(Int.init),
+                pendingQuestionCount: { room in
+                    appState.pendingQuestionCount(categoryID: String(room.id))
+                },
+                onAction: { action in
+                    handleStudyOutlineAction(action, category: category)
                 }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
-        } else {
-            if let snapshot = studyOutlineSnapshot(for: category) {
-                MobileHomeStudyOutlineRow(
-                    snapshot: snapshot,
-                    strings: strings,
-                    openingStudyID: appState.openingStudyCategoryID.flatMap(Int.init),
-                    pendingQuestionCount: { room in
-                        appState.pendingQuestionCount(categoryID: String(room.id))
-                    },
-                    onAction: { action in
-                        handleStudyOutlineAction(action, category: category)
-                    }
-                )
-            }
+            )
         }
     }
 
@@ -2331,7 +2183,14 @@ private struct MobileHomeView: View {
         category: StudyCategory
     ) {
         switch action {
+        case .selectRoot:
+            if !isSelectingStudies {
+                beginStudySelection(with: category.id)
+            } else if !selectedStudyCategoryIDs.insert(category.id).inserted {
+                selectedStudyCategoryIDs.remove(category.id)
+            }
         case let .openTopic(room):
+            guard !isSelectingStudies else { return }
             appState.openStudyCategory(String(room.id))
         case let .configureTopic(room):
             editingStudyRoom = room
@@ -2521,10 +2380,7 @@ private struct MobileHomeView: View {
     }
 
     private func communityQuestionRow(_ question: CommunityQuestion) -> some View {
-        HStack(alignment: .top, spacing: 2) {
-            MobileCommunityQuestionRow(question: question, strings: strings, onOpen: { openCommunityQuestion(question) })
-            .frame(maxWidth: .infinity, alignment: .leading)
-
+        MobileCommunityQuestionRow(question: question, strings: strings, onOpen: { openCommunityQuestion(question) }) {
             communityQuestionActionsMenu(question)
         }
         .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 10))
@@ -2647,14 +2503,6 @@ private struct MobileHomeView: View {
             && appState.isCommunitySessionActive
     }
 
-    private var shouldShowStudySelectionToolbarButton: Bool {
-        !isHomeSearchActive
-            && !isSelectingStudies
-            && selectedHomeScope == .my
-            && appState.isCommunitySessionActive
-            && !filteredStudyCategories.isEmpty
-    }
-
     private var profileToolbarControl: some View {
         let strings = appState.strings
         let tierName = strings.membershipTierName(activeMembershipTierCode)
@@ -2767,7 +2615,7 @@ private struct MobileHomeView: View {
         HStack(spacing: 16) {
             if selectedHomeScope.isPersonal, appState.isCommunitySessionActive {
                 Button {
-                    isAddingStudyCategory = true
+                    studySheet = .addStudy
                 } label: {
                     MobileToolbarIconButtonLabel(systemName: "plus")
                 }
@@ -2812,29 +2660,30 @@ private struct MobileHomeView: View {
         .accessibilityLabel(strings.search)
     }
 
+    @ViewBuilder
     private func homeAddToolbarButton(strings: AppStrings) -> some View {
-        Button {
-            isAddingStudyCategory = true
-        } label: {
-            MobileToolbarIconButtonLabel(systemName: "plus")
+        if selectedHomeScope == .my {
+            StudyAddMenu(
+                strings: strings,
+                isGenerating: appState.isGeneratingQuestion,
+                onRequest: { studySheet = .requestQuestion },
+                onWrite: { showsCustomQuestionComposer = true }
+            )
+        } else {
+            Button {
+                studySheet = .addStudy
+            } label: {
+                MobileToolbarIconButtonLabel(systemName: "plus")
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(strings.newStudyCategory)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(strings.newStudyCategory)
-    }
-
-    private func homeStudySelectionToolbarButton(strings: AppStrings) -> some View {
-        Button {
-            beginStudySelection()
-        } label: {
-            MobileToolbarIconButtonLabel(systemName: "checkmark.circle")
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(strings.selectStudies)
     }
 
     @MainActor
-    private func beginStudySelection() {
-        selectedStudyCategoryIDs.removeAll()
+    private func beginStudySelection(with categoryID: String) {
+        isSearchFocused = false
+        selectedStudyCategoryIDs = [categoryID]
         withAnimation(.easeInOut(duration: 0.18)) {
             isSelectingStudies = true
         }
@@ -2846,14 +2695,6 @@ private struct MobileHomeView: View {
         selectedStudyCategoryIDs.removeAll()
         withAnimation(.easeInOut(duration: 0.18)) {
             isSelectingStudies = false
-        }
-    }
-
-    private func toggleStudySelection(_ categoryID: String) {
-        if selectedStudyCategoryIDs.contains(categoryID) {
-            selectedStudyCategoryIDs.remove(categoryID)
-        } else {
-            selectedStudyCategoryIDs.insert(categoryID)
         }
     }
 
@@ -3771,7 +3612,7 @@ private struct NotificationPublicQuestionsDestination: View {
                 ForEach(appState.communityQuestions) { question in
                     MobileCommunityQuestionRow(question: question, strings: strings, onOpen: {
                         selectedQuestionRoute = CommunityQuestionRoute(id: question.id)
-                    })
+                    }) { EmptyView() }
                 }
             }
         }
@@ -7370,7 +7211,7 @@ private struct MobileLikedQuestionsView: View {
                 }
 
                 ForEach(appState.likedCommunityQuestions) { question in
-                    MobileCommunityQuestionRow(question: question, strings: strings, onOpen: { selectedQuestion = question })
+                    MobileCommunityQuestionRow(question: question, strings: strings, onOpen: { selectedQuestion = question }) { EmptyView() }
                     .onAppear {
                         appState.shouldLoadNextLikedCommunityQuestion(
                             after: question.id,
@@ -9013,20 +8854,28 @@ private struct MobileTermsSettingsView: View {
             .font(.subheadline.weight(.semibold))
             .buttonStyle(.borderless)
 
-            Toggle(
-                "",
-                isOn: Binding(
+            if term.mutable {
+                Toggle(isOn: Binding(
                     get: { term.required || term.agreed },
                     set: { nextValue in
-                        guard term.mutable else {
-                            return
-                        }
                         appState.saveTermsAgreementInBackground(type: term.type, isAgreed: nextValue, source: .profile)
                     }
-                )
-            )
-            .labelsHidden()
-            .disabled(!term.mutable)
+                )) {
+                    TermsSelectionMark(isChecked: term.required || term.agreed)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .toggleStyle(.button)
+                .buttonStyle(.plain)
+                .accessibilityLabel(title(for: term))
+            } else {
+                TermsSelectionMark(isChecked: term.required || term.agreed)
+                    .frame(width: 44, height: 44)
+                    .accessibilityRepresentation {
+                        Toggle(title(for: term), isOn: .constant(term.required || term.agreed))
+                            .disabled(true)
+                    }
+            }
         }
         .padding(.vertical, 4)
     }
@@ -9940,6 +9789,7 @@ private struct MobileHomeStudyTopicItem {
 }
 
 private enum MobileHomeStudyOutlineAction {
+    case selectRoot
     case openTopic(BackendStudyRoom)
     case configureTopic(BackendStudyRoom)
     case configureRoot
@@ -9986,6 +9836,7 @@ private struct MobileHomeStudyOutlineRow: View {
 
     var snapshot: MobileHomeStudyOutlineSnapshot
     var strings: AppStrings
+    var rootSelection: Bool?
     var openingStudyID: Int?
     var pendingQuestionCount: (BackendStudyRoom) -> Int
     var onAction: (MobileHomeStudyOutlineAction) -> Void
@@ -10030,6 +9881,9 @@ private struct MobileHomeStudyOutlineRow: View {
                     isExpanded.toggle()
                 }
             )
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if rootSelection == nil { rootActions }
         }
         .onChange(of: snapshot.searchQuery) {
             branchUnlockTask?.cancel()
@@ -10305,9 +10159,6 @@ private struct MobileHomeStudyOutlineRow: View {
 
                 if isRoot {
                     childNavigationButton
-                        .contextMenu {
-                            rootActions
-                        }
                 } else {
                     childNavigationButton
                         .contextMenu {
@@ -10327,31 +10178,35 @@ private struct MobileHomeStudyOutlineRow: View {
         childCount: Int,
         hierarchyPosition: MobileStudyHierarchyPosition
     ) -> some View {
-        let button = Button {
-            onAction(.openTopic(room))
-        } label: {
-            studyDestinationContent(
-                room: room,
-                isRoot: isRoot,
-                childCount: childCount,
-                showsDisclosure: childCount == 0,
-                hierarchyPosition: hierarchyPosition
-            )
-        }
-        .buttonStyle(.plain)
-        .disabled(isOpening(room))
+        let label = studyDestinationContent(
+            room: room,
+            isRoot: isRoot,
+            childCount: childCount,
+            showsDisclosure: childCount == 0,
+            hierarchyPosition: hierarchyPosition
+        )
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
 
         if isRoot {
-            button
-                .contentShape(
-                    .contextMenuPreview,
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+            let tapAction: MobileHomeStudyOutlineAction = rootSelection == nil ? .openTopic(room) : .selectRoot
+            label
+                .highPriorityGesture(
+                    LongPressGesture(minimumDuration: 0.45).exclusively(before: TapGesture())
+                        .onEnded { gesture in
+                            switch gesture {
+                            case .first: onAction(.selectRoot)
+                            case .second: onAction(tapAction)
+                            }
+                        }
                 )
-                .contextMenu {
-                    rootActions
-                }
+                .disabled(isOpening(room))
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAddTraits(rootSelection == true ? .isSelected : [])
+                .accessibilityAction { onAction(tapAction) }
+                .accessibilityIdentifier("myStudies.root.\(room.id)")
+                .accessibilityAction(named: strings.selectStudies) { onAction(.selectRoot) }
                 .accessibilityAction(named: strings.editStudyCategory) {
                     onAction(.configureRoot)
                 }
@@ -10359,7 +10214,9 @@ private struct MobileHomeStudyOutlineRow: View {
                     onAction(.openTree)
                 }
         } else {
-            button
+            Button { onAction(.openTopic(room)) } label: { label }
+                .buttonStyle(.plain)
+                .disabled(isOpening(room))
                 .contentShape(
                     .contextMenuPreview,
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -10392,7 +10249,8 @@ private struct MobileHomeStudyOutlineRow: View {
             MobileStudyHierarchyMarker(
                 position: hierarchyPosition,
                 isActive: room.activeForQuestions,
-                strings: strings
+                strings: strings,
+                selection: isRoot ? rootSelection : nil
             )
             .frame(width: 30)
 
@@ -10564,6 +10422,7 @@ private struct MobileStudyHierarchyMarker: View {
     var position: MobileStudyHierarchyPosition
     var isActive: Bool
     var strings: AppStrings
+    var selection: Bool?
 
     var body: some View {
         GeometryReader { proxy in
@@ -10597,29 +10456,35 @@ private struct MobileStudyHierarchyMarker: View {
                     style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
                 )
 
-                Circle()
-                    .fill(
-                        isActive
-                            ? Color.green
-                            : Color.secondary.opacity(0.5)
-                    )
-                    .frame(
-                        width: isRoot ? 12 : 9,
-                        height: isRoot ? 12 : 9
-                    )
-                    .overlay {
+                Group {
+                    if let selection {
+                        Image(systemName: selection ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(selection ? Color.accentColor : .secondary)
+                            .background(Color(.secondarySystemBackground), in: Circle())
+                    } else {
                         Circle()
-                            .stroke(
+                            .fill(
                                 isActive
-                                    ? Color.green.opacity(0.18)
-                                    : Color.secondary.opacity(0.12),
-                                lineWidth: isRoot ? 5 : 3
+                                    ? Color.green
+                                    : Color.secondary.opacity(0.5)
                             )
+                            .frame(
+                                width: isRoot ? 12 : 9,
+                                height: isRoot ? 12 : 9
+                            )
+                            .overlay {
+                                Circle()
+                                    .stroke(
+                                        isActive
+                                            ? Color.green.opacity(0.18)
+                                            : Color.secondary.opacity(0.12),
+                                        lineWidth: isRoot ? 5 : 3
+                                    )
+                            }
                     }
-                    .position(
-                        x: isRoot ? trunkX : childX,
-                        y: centerY
-                    )
+                }
+                .position(x: isRoot ? trunkX : childX, y: centerY)
             }
         }
         .accessibilityLabel(isActive ? strings.questionTopicActive : strings.questionTopicInactive)
@@ -10631,52 +10496,6 @@ private struct MobileStudyHierarchyMarker: View {
         }
         return false
     }
-}
-
-private struct MobileHomeCategoryRow: View {
-    var category: StudyCategory
-    var hasPendingQuestion: Bool
-    var strings: AppStrings
-    var showsDisclosureIndicator = true
-
-    var body: some View {
-        HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(category.title)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .font(.body.weight(.semibold))
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if hasPendingQuestion {
-                ZStack {
-                    Circle()
-                        .fill(Color.green.opacity(0.14))
-                        .frame(width: 22, height: 22)
-                    Circle()
-                        .fill(Color.green)
-                        .frame(width: 8, height: 8)
-                }
-                .accessibilityLabel(strings.pendingQuestionLimitTitle)
-            }
-
-            if showsDisclosureIndicator {
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-        }
-        .padding(14)
-        .frame(minHeight: 70)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(Color.primary.opacity(0.04), lineWidth: 1)
-        }
-        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
-
 }
 
 enum MobileNativeAdvertisementRowStyle: Equatable {
@@ -11003,37 +10822,52 @@ private struct MobileFeedbackView: View {
     }
 }
 
-private struct MobileCommunityQuestionRow: View {
+private struct MobileCommunityQuestionRow<Actions: View>: View {
     @EnvironmentObject private var appState: AppState
     var question: CommunityQuestion
     var strings: AppStrings
     var onOpen: (() -> Void)? = nil
+    @ViewBuilder var actions: () -> Actions
     @State private var showsLogin = false
 
     private var displayed: CommunityQuestion { appState.currentCommunityQuizQuestion(question) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Button { onOpen?() } label: {
-                VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Button { onOpen?() } label: {
                     CommunityQuestionTopMeta(question: displayed, language: strings.language)
-                    Text(MarkdownContent.plainText(displayed.question))
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(.primary)
-                        .lineLimit(displayed.questionFormat == .multipleChoice ? nil : 2)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                actions()
+            }
+            Button { onOpen?() } label: {
+                Group {
+                    if displayed.questionFormat == .multipleChoice {
+                        QuizMarkdownText(markdown: displayed.question)
+                            .allowsHitTesting(false)
+                    } else {
+                        Text(MarkdownContent.previewText(displayed.question))
+                            .font(.body.weight(.medium))
+                            .lineLimit(2)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             if displayed.questionFormat == .multipleChoice, let choice = displayed.multipleChoice {
                 MultipleChoiceOptionsView(choice: choice, strings: strings,
+                    gradingExplanation: displayed.gradingResult?.explanation,
                     isPending: appState.isCommunityChoicePending(questionID: displayed.id),
                     intent: appState.communityChoiceIntent(questionID: displayed.id),
                     errorMessage: appState.communityChoiceError(questionID: displayed.id)) { optionID in
                     guard appState.isCommunitySessionActive else { showsLogin = true; return }
                     Task { await appState.submitCommunityChoice(displayed, optionID: optionID) }
                 }
+                .id(displayed.id)
             }
             Button { onOpen?() } label: {
                 CommunityQuestionStatsMeta(question: displayed, strings: strings)
@@ -11116,7 +10950,6 @@ struct CommunityQuestionDetailView: View {
     }
 
     private var quizQuestion: CommunityQuestion { appState.currentCommunityQuizQuestion(displayQuestion) }
-    private var canRevealQuizAnswer: Bool { displayQuestion.questionFormat != .multipleChoice || quizQuestion.multipleChoice?.hasAnswered == true }
 
     var body: some View {
         ScrollView {
@@ -11141,6 +10974,7 @@ struct CommunityQuestionDetailView: View {
 
                 if displayQuestion.questionFormat == .multipleChoice, let choice = quizQuestion.multipleChoice {
                     MultipleChoiceOptionsView(choice: choice, strings: strings,
+                        gradingExplanation: quizQuestion.gradingResult?.explanation,
                         isPending: appState.isCommunityChoicePending(questionID: displayQuestion.id),
                         intent: appState.communityChoiceIntent(questionID: displayQuestion.id),
                         errorMessage: appState.communityChoiceError(questionID: displayQuestion.id)) { optionID in
@@ -11153,9 +10987,10 @@ struct CommunityQuestionDetailView: View {
                             }
                         }
                     }
+                    .id(displayQuestion.id)
                 }
 
-                if canRevealQuizAnswer, let answer = displayQuestion.answer?.trimmingCharacters(in: .whitespacesAndNewlines),
+                if displayQuestion.questionFormat == .freeText, let answer = displayQuestion.answer?.trimmingCharacters(in: .whitespacesAndNewlines),
                    !answer.isEmpty {
                     VStack(alignment: .leading, spacing: 5) {
                         if let voice = displayQuestion.voiceRecord {
@@ -11170,7 +11005,7 @@ struct CommunityQuestionDetailView: View {
                     VoiceRecordFeedbackContent(content: voice, answer: displayQuestion.answer, strings: strings)
                 }
 
-                if canRevealQuizAnswer, let gradingResult = quizQuestion.gradingResult {
+                if !displayQuestion.isCustomQuestion, displayQuestion.questionFormat == .freeText, let gradingResult = quizQuestion.gradingResult {
                     CommunityMessageBubble(role: .feedback) {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
@@ -11365,15 +11200,17 @@ struct CommunityQuestionDetailView: View {
                     Text(displayQuestion.topic.isEmpty ? "Swift" : displayQuestion.topic)
                         .lineLimit(1)
 
-                    CommunityQuestionDifficultyScale(
-                        difficulty: displayQuestion.difficultyLevel,
-                        dotSize: 4,
-                        spacing: 3
-                    )
+                    if !displayQuestion.isCustomQuestion {
+                        CommunityQuestionDifficultyScale(
+                            difficulty: displayQuestion.difficultyLevel,
+                            dotSize: 4,
+                            spacing: 3
+                        )
 
-                    Text("\(min(max(displayQuestion.difficultyLevel, 1), 10))")
-                        .monospacedDigit()
-                        .fixedSize(horizontal: true, vertical: false)
+                        Text("\(min(max(displayQuestion.difficultyLevel, 1), 10))")
+                            .monospacedDigit()
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
 
                     if let answeredAt = displayQuestion.answeredAt {
                         Text(answeredAt, style: .date)
@@ -11857,8 +11694,8 @@ private struct CommunityAnswerMessage: View {
             CompactMessageLayout(maximumWidth: 260) {
                 MarkdownMessageText(markdown: answer, fillsWidth: false)
                     .font(.body)
-                    .foregroundStyle(.white)
-                    .tint(.white)
+                    .foregroundStyle(.primary)
+                    .tint(.primary)
                     .textSelection(.enabled)
                     .multilineTextAlignment(.leading)
                     .padding(.vertical, 11)
@@ -11890,7 +11727,7 @@ private enum CommunityMessageBubbleRole: Equatable {
         case .question:
             ConversationBubblePalette.incomingBackground
         case .answer:
-            Color.green.opacity(0.92)
+            ConversationBubblePalette.answerBackground
         case .feedback:
             ConversationBubblePalette.incomingBackground
         }
@@ -12032,11 +11869,21 @@ private struct MobileSettingsView: View {
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                            Toggle(strings.customPublicDefault, isOn: Binding(
+                                get: { appState.communityProfile?.customQuestionsPublicByDefault ?? true },
+                                set: { enabled in Task { await appState.setCustomQuestionsPublicByDefault(enabled) } }
+                            ))
+                            .accessibilityIdentifier("settings.customPublicDefault")
                         }
                         .disabled(
                             appState.communityProfile == nil ||
                                 appState.isUpdatingCommunityProfile
                         )
+                        .task {
+                            if appState.communityProfile == nil {
+                                await appState.loadCommunityProfile()
+                            }
+                        }
                     }
                 }
 

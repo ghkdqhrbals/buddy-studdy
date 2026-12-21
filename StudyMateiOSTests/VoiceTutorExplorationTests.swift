@@ -210,7 +210,7 @@ final class VoiceTutorExplorationTests: XCTestCase {
             XCTAssertTrue(strings.voiceTutorExplorationCount(2).contains("2"))
             XCTAssertTrue(strings.voiceTutorExplorationScore(80).contains("80"))
         }
-        XCTAssertEqual(AppStrings(language: .korean).voiceTutorExplorationScore(80), "통화 평가 80점")
+        XCTAssertEqual(AppStrings(language: .korean).voiceTutorExplorationScore(80), "대화 평가 80점")
     }
 
     private func exploration() -> [String: Any] {

@@ -3,6 +3,11 @@ import SwiftUI
 import UIKit
 #endif
 
+extension ColorScheme {
+    var contrastFill: Color { self == .dark ? .white : .black }
+    var contrastInk: Color { self == .dark ? .black : .white }
+}
+
 extension View {
     @ViewBuilder
     func mobileToolbarSearchable(

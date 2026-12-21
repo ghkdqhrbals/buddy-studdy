@@ -98,7 +98,8 @@ protocol CommunityRepository {
         avatarColorSeed: String?,
         avatarMode: String?,
         avatarConfig: [String: String]?,
-        allowPublicQuestions: Bool?
+        allowPublicQuestions: Bool?,
+        customQuestionsPublicByDefault: Bool?
     ) async throws -> CommunityUserProfile
 
     func withdrawMyProfile(registration: RemotePushRegistration) async throws -> RemotePushRegistration

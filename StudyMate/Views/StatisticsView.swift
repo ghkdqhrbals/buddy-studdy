@@ -3,46 +3,6 @@ import SwiftUI
 import UIKit
 #endif
 
-enum StudyGrowthPeriod: String, CaseIterable, Identifiable {
-    case last30Days
-    case last90Days
-    case lastYear
-
-    var id: String { rawValue }
-
-    func title(strings: AppStrings) -> String {
-        switch self {
-        case .last30Days:
-            strings.last30Days
-        case .last90Days:
-            strings.last90Days
-        case .lastYear:
-            strings.lastYear
-        }
-    }
-
-    func bounds(now: Date = Date()) -> (startAt: Date, endAt: Date) {
-        let days: Int
-        switch self {
-        case .last30Days:
-            days = 30
-        case .last90Days:
-            days = 90
-        case .lastYear:
-            days = 365
-        }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
-        let today = calendar.startOfDay(for: now)
-        return (
-            calendar.date(byAdding: .day, value: -(days - 1), to: today)
-                ?? today.addingTimeInterval(-Double(days - 1) * 86_400),
-            calendar.date(byAdding: .day, value: 1, to: today)
-                ?? today.addingTimeInterval(86_400)
-        )
-    }
-}
-
 enum StatisticsAutoRefreshPolicy {
     static let minimumInterval: TimeInterval = 60
 
@@ -54,72 +14,9 @@ enum StatisticsAutoRefreshPolicy {
     }
 }
 
-enum StatsTopicFocusPolicy {
-    static func topTopic(from topics: [String]) -> String? {
-        var counts: [String: Int] = [:]
-        topics.forEach { counts[$0, default: 0] += 1 }
-        return counts
-            .sorted { lhs, rhs in
-                if lhs.value != rhs.value {
-                    return lhs.value > rhs.value
-                }
-                return lhs.key.compare(
-                    rhs.key,
-                    options: [.caseInsensitive, .diacriticInsensitive],
-                    locale: Locale(identifier: "en_US_POSIX")
-                ) == .orderedAscending
-            }
-            .first?
-            .key
-    }
-}
-
-enum PixelChartLayoutPolicy {
-    static let minimumAbility = 1
-    static let maximumAbility = 10
-
-    static func quantizedAbility(_ value: Double) -> Int {
-        guard value.isFinite else {
-            return minimumAbility
-        }
-        return min(
-            max(
-                Int(value.rounded(.toNearestOrAwayFromZero)),
-                minimumAbility
-            ),
-            maximumAbility
-        )
-    }
-
-    static func normalizedAbility(_ value: Double) -> CGFloat {
-        let quantized = quantizedAbility(value)
-        return CGFloat(quantized - minimumAbility)
-            / CGFloat(maximumAbility - minimumAbility)
-    }
-
-    static func staircasePoints(_ points: [CGPoint]) -> [CGPoint] {
-        guard let first = points.first else {
-            return []
-        }
-
-        var result = [first]
-        result.reserveCapacity(max(1, points.count * 2 - 1))
-        for point in points.dropFirst() {
-            let previous = result[result.count - 1]
-            result.append(CGPoint(x: point.x, y: previous.y))
-            result.append(point)
-        }
-        return result
-    }
-}
-
 struct StatisticsView: View {
     @EnvironmentObject private var appState: AppState
-    @State private var selectedRecord: StudyRecord?
-    @State private var topicPage = 0
     @State private var selectedActivityYear = Calendar.current.component(.year, from: Date())
-    @State private var selectedGrowthPeriod: StudyGrowthPeriod = .last90Days
-    @State private var isShowingGrowthHelp = false
     @State private var lastAutomaticRefreshAt: Date?
 
     private static let topicPageSize = 8
@@ -141,44 +38,8 @@ struct StatisticsView: View {
         max(1, (max(totalTopicCount, topicStats.count) + Self.topicPageSize - 1) / Self.topicPageSize)
     }
 
-    private var boundedTopicPage: Int {
-        min(max(topicPage, 0), topicPageCount - 1)
-    }
-
-    private var topicPageStartIndex: Int {
-        boundedTopicPage * Self.topicPageSize
-    }
-
-    private var pagedTopicStats: [TopicStat] {
-        Array(topicStats.dropFirst(topicPageStartIndex).prefix(Self.topicPageSize))
-    }
-
-    private var visibleStatRecords: [StudyRecord] {
-        var seenIDs: Set<String> = []
-        return topicStats
-            .flatMap(\.records)
-            .sorted { Self.statsDate(for: $0) > Self.statsDate(for: $1) }
-            .filter { record in
-                let id = record.id
-                guard !seenIDs.contains(id) else {
-                    return false
-                }
-                seenIDs.insert(id)
-                return true
-            }
-    }
-
-    private var displayedStudyGrowth: BackendStudyGrowth? {
-        if let growth = appState.backendStudyGrowth {
-            return growth
-        }
-        let bounds = selectedGrowthPeriod.bounds()
-        return LegacyStudyGrowthProjection.make(
-            rooms: appState.backendStudyRooms,
-            records: visibleStatRecords,
-            startAt: bounds.startAt,
-            endAt: bounds.endAt
-        )
+    private var topicPage: Int {
+        (appState.backendStats?.offset ?? 0) / Self.topicPageSize
     }
 
     private var activityYearOptions: [Int] {
@@ -191,112 +52,16 @@ struct StatisticsView: View {
 
     var body: some View {
         let strings = appState.strings
-        let count = responseCount
-        let pageCount = topicPageCount
-        let years = activityYearOptions
-        let studyGrowth = displayedStudyGrowth
-
         VStack(spacing: 0) {
             MobileRootLargeTitle(strings.tabStatistics)
                 .padding(.top, 6)
-                .padding(.bottom, 8)
-
-            StatsYearSelector(
-                selectedYear: $selectedActivityYear,
-                years: years,
-                strings: strings
-            )
-            .padding(.bottom, 10)
+                .padding(.bottom, 12)
 
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
-                    if count > 0, let statsErrorMessage = appState.backendStatsErrorMessage {
-                        Text(statsErrorMessage)
-                            .font(.caption2)
-                            .foregroundStyle(.orange)
-                            .lineLimit(2)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 2)
-                            .background(Color.orange.opacity(0.08))
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                    }
-
-                    if appState.isBackendStatsLoading && appState.backendStats == nil {
-                        ProgressView()
-                            .controlSize(.small)
-                            .frame(maxWidth: .infinity, minHeight: 220)
-                    } else if count == 0 {
-                        ContentUnavailableView(
-                            strings.noStatsRecords,
-                            systemImage: "doc.text.magnifyingglass"
-                        )
-                        .frame(maxWidth: .infinity, minHeight: 280)
-                    } else {
-                        StatsOverviewSection(
-                            topics: topicStats,
-                            studyGrowth: studyGrowth,
-                            activity: appState.backendStatsActivity,
-                            isActivityLoading: appState.isBackendStatsActivityLoading,
-                            selectedYear: selectedActivityYear,
-                            strings: strings
-                        )
-
-                        StudyGrowthPeriodPicker(
-                            selection: $selectedGrowthPeriod,
-                            strings: strings
-                        )
-
-                        HStack(spacing: 7) {
-                            Text(strings.studyGrowth)
-                                .font(.title3.weight(.bold))
-
-                            Button {
-                                isShowingGrowthHelp = true
-                            } label: {
-                                Image(systemName: "questionmark.circle")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(strings.growthCalculationHelp)
-
-                            Spacer()
-                        }
-                        .padding(.top, 2)
-
-                        if appState.isBackendStudyGrowthLoading && studyGrowth == nil {
-                            ProgressView()
-                                .controlSize(.small)
-                                .frame(maxWidth: .infinity, minHeight: 180)
-                        } else if let growth = studyGrowth {
-                            StudyGrowthRootSection(growth: growth, strings: strings)
-                        } else {
-                            TopicBrowserSection(
-                                stats: pagedTopicStats,
-                                currentPage: boundedTopicPage,
-                                pageCount: pageCount,
-                                strings: strings,
-                                onPreviousPage: {
-                                    topicPage = max(boundedTopicPage - 1, 0)
-                                    loadStats()
-                                },
-                                onNextPage: {
-                                    topicPage = min(boundedTopicPage + 1, topicPageCount - 1)
-                                    loadStats()
-                                }
-                            )
-                        }
-
-                        if let growthError = appState.backendStudyGrowthErrorMessage,
-                           appState.backendStudyGrowth != nil {
-                            Text(growthError)
-                                .font(.caption2)
-                                .foregroundStyle(.orange)
-                        }
-                    }
+                LazyVStack(alignment: .leading, spacing: 18) {
+                    annualSection
                 }
-                .padding(.top, 8)
-                .padding(.trailing, 8)
+                .padding(.top, 4)
                 .padding(.bottom, 24)
             }
             .frame(maxHeight: .infinity, alignment: .top)
@@ -310,21 +75,9 @@ struct StatisticsView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .questionBrowseRecordPresentation(
-            selectedRecord: $selectedRecord,
-            strings: strings,
-            author: appState.communityProfile
-        )
-        .sheet(isPresented: $isShowingGrowthHelp) {
-            StudyGrowthHelpView(strings: strings)
-        }
         .onChange(of: selectedActivityYear) {
-            resetTopicPaging()
-            loadStats()
+            loadStats(page: 0)
             loadActivity()
-        }
-        .onChange(of: selectedGrowthPeriod) {
-            loadStudyGrowth()
         }
         .onChange(of: appState.backendAccessState.user.createdAt) {
             let years = activityYearOptions
@@ -340,6 +93,63 @@ struct StatisticsView: View {
         }
     }
 
+    @ViewBuilder
+    private var annualSection: some View {
+        let strings = appState.strings
+        HStack {
+            Text(strings.annualSummary).font(.headline)
+            Spacer()
+            if activityYearOptions.count > 1 {
+                Picker(strings.year, selection: $selectedActivityYear) {
+                    ForEach(activityYearOptions, id: \.self) { year in
+                        Text(String(year)).tag(year)
+                    }
+                }
+                .pickerStyle(.menu)
+                .tint(.primary)
+            } else {
+                Text(String(selectedActivityYear)).font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+        VStack(alignment: .leading, spacing: 12) {
+            if appState.backendStats != nil {
+                StatisticsTotals(
+                    answers: responseCount, topics: totalTopicCount,
+                    days: appState.backendStatsActivity.map { $0.days.filter { $0.answerCount > 0 }.count },
+                    strings: strings
+                )
+            } else if appState.backendStatsErrorMessage == nil {
+                ProgressView().frame(maxWidth: .infinity)
+            }
+            if let error = appState.backendStatsErrorMessage {
+                Text(error).font(.footnote).foregroundStyle(.secondary)
+            }
+
+            Divider()
+            if let activity = appState.backendStatsActivity {
+                ActivityHeatmap(activity: activity, selectedYear: selectedActivityYear, strings: strings)
+                    .id(selectedActivityYear)
+            } else if appState.backendStatsActivityErrorMessage == nil {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 78)
+            }
+            if let error = appState.backendStatsActivityErrorMessage {
+                Text(error).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .padding(16)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+        if responseCount > 0 {
+            Text(strings.statsByTopic).font(.headline)
+            TopicBrowserSection(
+                stats: topicStats, bounds: activityYearBounds(for: selectedActivityYear), currentPage: topicPage, pageCount: topicPageCount, strings: strings,
+                onPreviousPage: { loadStats(page: max(0, topicPage - 1)) },
+                onNextPage: { loadStats(page: min(topicPageCount - 1, topicPage + 1)) }
+            )
+        } else if appState.backendStats != nil && appState.backendStatsErrorMessage == nil {
+            ContentUnavailableView(strings.noStatsRecords, systemImage: "chart.bar")
+        }
+    }
+
     private func loadStatisticsIfNeeded(now: Date = Date()) {
         guard StatisticsAutoRefreshPolicy.shouldRefresh(
             lastRefreshAt: lastAutomaticRefreshAt,
@@ -350,16 +160,15 @@ struct StatisticsView: View {
         lastAutomaticRefreshAt = now
         loadStats()
         loadActivity()
-        loadStudyGrowth()
     }
 
-    private func loadStats() {
+    private func loadStats(page: Int? = nil) {
         let bounds = activityYearBounds(for: selectedActivityYear)
         loadStats(
             startAt: bounds.startAt,
             endAt: bounds.endAt,
             limit: Self.topicPageSize,
-            offset: max(topicPage * Self.topicPageSize, 0)
+            offset: (page ?? topicPage) * Self.topicPageSize
         )
     }
 
@@ -367,13 +176,6 @@ struct StatisticsView: View {
         let bounds = activityYearBounds(for: selectedActivityYear)
         Task {
             await appState.fetchBackendStatsActivity(startAt: bounds.startAt, endAt: bounds.endAt)
-        }
-    }
-
-    private func loadStudyGrowth() {
-        let bounds = selectedGrowthPeriod.bounds()
-        Task {
-            await appState.fetchBackendStudyGrowth(startAt: bounds.startAt, endAt: bounds.endAt)
         }
     }
 
@@ -408,15 +210,6 @@ struct StatisticsView: View {
             offset: max(topicPage * Self.topicPageSize, 0)
         )
         await appState.fetchBackendStatsActivity(startAt: bounds.startAt, endAt: bounds.endAt)
-        let growthBounds = selectedGrowthPeriod.bounds()
-        await appState.fetchBackendStudyGrowth(
-            startAt: growthBounds.startAt,
-            endAt: growthBounds.endAt
-        )
-    }
-
-    private func resetTopicPaging() {
-        topicPage = 0
     }
 
     private func activityYearBounds(for year: Int) -> (startAt: Date?, endAt: Date?) {
@@ -506,6 +299,17 @@ struct StudyRecordDetailView: View {
     }
 
     var body: some View {
+        if latestRecord.isCustomQuestion {
+            ScrollView {
+                CustomQuestionConversation(record: latestRecord)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else {
+            assessedRecordBody
+        }
+    }
+
+    @ViewBuilder private var assessedRecordBody: some View {
         let displayedRecord = latestRecord
         let isGradingAnswer = appState.isAnswerGradingInProgress(for: displayedRecord)
 
@@ -521,13 +325,12 @@ struct StudyRecordDetailView: View {
                 )
 
                 VStack(alignment: .leading, spacing: 12) {
-                    RecordChatBubble(role: .question) {
+                    RecordChatBubble(role: .question, fullWidth: displayedRecord.question.questionFormat == .multipleChoice) {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(alignment: .top, spacing: 10) {
                                 MarkdownMessageText(markdown: displayedRecord.question.question)
                                     .font(.body)
                                     .foregroundStyle(.primary)
-                                    .tint(.accentColor)
                                     .textSelection(.enabled)
 
                                 if canSkip(displayedRecord), let onSkip {
@@ -548,23 +351,27 @@ struct StudyRecordDetailView: View {
 
                             hintView(for: displayedRecord)
                             if displayedRecord.question.questionFormat == .multipleChoice, let choice = displayedRecord.question.multipleChoice {
+                                let draft = appState.studyChoiceDraft(for: displayedRecord)
                                 MultipleChoiceOptionsView(choice: choice, strings: appState.strings,
+                                    gradingExplanation: displayedRecord.gradingResult?.explanation,
                                     isPending: isGradingAnswer || answerSubmissionTask != nil,
-                                    intent: appState.studyChoiceIntent(for: displayedRecord),
-                                    errorMessage: choiceSubmissionError) { optionID in
+                                    intent: draft?.selectedOptionId,
+                                    errorMessage: choiceSubmissionError, savedDraftID: draft?.unsubmittedOptionID,
+                                    onDraftChange: { appState.selectStudyChoice($0, for: displayedRecord) }) { optionID in
                                     submitChoice(for: displayedRecord, optionID: optionID)
                                 }
+                                .id(displayedRecord.id)
                             }
                         }
                     }
 
-                    if let answer = submittedAnswer(for: displayedRecord),
-                       displayedRecord.isCompletedRecord || isGradingAnswer {
+                    if !displayedRecord.question.displaysSelectedChoice,
+                       let answer = submittedAnswer(for: displayedRecord),
+                       displayedRecord.isCompleted || isGradingAnswer {
                         RecordChatBubble(role: .answer) {
                             MarkdownMessageText(markdown: answer, fillsWidth: false)
                                 .font(.body)
-                                .foregroundStyle(.white)
-                                .tint(.white)
+                                .foregroundStyle(.primary)
                                 .textSelection(.enabled)
                         }
                     } else if displayedRecord.isPendingQuestion && displayedRecord.question.questionFormat == .freeText {
@@ -600,13 +407,19 @@ struct StudyRecordDetailView: View {
                         .accessibilityLabel(gradingStatusMessage)
                     }
 
+                    if displayedRecord.hasFailedGrading {
+                        Text(appState.strings.savedAnswerGradingFailed)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+
                     if displayedRecord.isFollowUp && displayedRecord.questionStatus == .skipped {
                         Label(appState.strings.skippedFollowUp, systemImage: "forward.fill")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.secondary)
                     }
 
-                    if let result = displayedRecord.gradingResult {
+                    if !displayedRecord.question.displaysSelectedChoice, let result = displayedRecord.gradingResult {
                         RecordChatBubble(role: .feedback) {
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack(alignment: .firstTextBaseline) {
@@ -615,7 +428,7 @@ struct StudyRecordDetailView: View {
                                     Spacer(minLength: 12)
                                     Text("\(result.score)/100")
                                         .font(.headline)
-                                        .foregroundStyle(scoreColor(result.score))
+                                        .monospacedDigit()
                                         .lineLimit(1)
                                 }
 
@@ -645,6 +458,8 @@ struct StudyRecordDetailView: View {
         .scrollDismissesKeyboard(.interactively)
         .keyboardDoneToolbar(appState.strings.done)
         #endif
+        .environment(\.quizAnswerKeyTint, .primary)
+        .tint(.primary)
         .task(id: record.id) {
             await refreshLocalizedRecord()
             if record.isQuestion && !record.isCustomQuestion && !record.isDetachedLocalQuestion {
@@ -698,7 +513,10 @@ struct StudyRecordDetailView: View {
     }
 
     private var latestRecord: StudyRecord {
-        guard !isShowingOriginal, detailRecord.isQuestion, !detailRecord.isCustomQuestion else { return detailRecord }
+        if record.isCustomQuestion {
+            return appState.studyRecords.first(where: { $0.id == record.id }) ?? record
+        }
+        guard !isShowingOriginal, detailRecord.isQuestion else { return detailRecord }
         guard let live = appState.studyThread(containing: detailRecord).last else { return detailRecord }
         if live.id != detailRecord.id { return live }
         if detailRecord.gradingResult == nil,
@@ -799,13 +617,11 @@ struct StudyRecordDetailView: View {
                 .buttonStyle(.borderless)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .tint(.accentColor)
 
                 if showsHint {
                     MarkdownMessageText(markdown: hint)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .tint(.accentColor)
                         .textSelection(.enabled)
                         .lineLimit(nil)
                 }
@@ -839,17 +655,6 @@ struct StudyRecordDetailView: View {
             answerGradingOwnerID = nil
         }
     }
-
-    private func scoreColor(_ score: Int) -> Color {
-        switch score {
-        case 70...100:
-            .green
-        case 40..<70:
-            .orange
-        default:
-            .red
-        }
-    }
 }
 
 private struct RecordDetailHeader: View {
@@ -870,10 +675,6 @@ private struct RecordDetailHeader: View {
                     Text(strings.skippedFollowUp)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
-                } else if record.isCustomQuestion {
-                    Text(strings.customQuestionTag)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
                 } else if let score = record.displayScore {
                     Text("\(score)/100")
                         .font(.title3.weight(.semibold))
@@ -887,8 +688,10 @@ private struct RecordDetailHeader: View {
             }
 
             HStack(spacing: 6) {
-                Text(record.difficulty.displayName(language: language))
-                Text("·")
+                if let difficulty = record.difficulty {
+                    Text(difficulty.displayName(language: language))
+                    Text("·")
+                }
                 Text((record.answeredAt ?? record.question.createdAt).formatted(date: .abbreviated, time: .shortened))
             }
             .font(.caption)
@@ -932,7 +735,7 @@ private enum RecordChatBubbleRole {
         case .question:
             ConversationBubblePalette.incomingBackground
         case .answer:
-            Color.green.opacity(0.92)
+            ConversationBubblePalette.answerBackground
         case .feedback:
             ConversationBubblePalette.incomingBackground
         case .input:
@@ -952,6 +755,7 @@ private enum RecordChatBubbleRole {
 
 private struct RecordChatBubble<Content: View>: View {
     var role: RecordChatBubbleRole
+    var fullWidth = false
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -984,7 +788,7 @@ private struct RecordChatBubble<Content: View>: View {
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
 
-            if role == .question || role == .feedback {
+            if !fullWidth && (role == .question || role == .feedback) {
                 Spacer(minLength: 34)
             }
         }
@@ -993,6 +797,7 @@ private struct RecordChatBubble<Content: View>: View {
 }
 
 private struct RecordAnswerInput: View {
+    @Environment(\.colorScheme) private var colorScheme
     var strings: AppStrings
     @Binding var draftAnswer: String
     var isGradingAnswer: Bool
@@ -1012,16 +817,16 @@ private struct RecordAnswerInput: View {
             } label: {
                 ZStack {
                     Circle()
-                        .fill(canSubmitAnswer ? Color.accentColor : Color.secondary.opacity(0.18))
+                        .fill(canSubmitAnswer ? colorScheme.contrastFill : Color.secondary.opacity(0.18))
 
                     if isGradingAnswer {
                         ProgressView()
                             .controlSize(.small)
-                            .tint(.white)
+                            .tint(.secondary)
                     } else {
                         Image(systemName: "arrow.up")
                             .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(canSubmitAnswer ? .white : .secondary)
+                            .foregroundStyle(canSubmitAnswer ? colorScheme.contrastInk : .secondary)
                     }
                 }
                 .frame(width: 32, height: 32)
@@ -1104,40 +909,32 @@ private extension String {
     }
 }
 
-private struct StatsYearSelector: View {
-    @Binding var selectedYear: Int
-    var years: [Int]
+struct StatisticsTotals: View {
+    var answers: Int
+    var topics: Int
+    var days: Int?
     var strings: AppStrings
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(strings.year)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(years, id: \.self) { year in
-                        Button {
-                            selectedYear = year
-                        } label: {
-                            Text(String(year))
-                                .font(.subheadline.weight(.semibold))
-                                .monospacedDigit()
-                                .foregroundStyle(selectedYear == year ? Color.white : Color.primary)
-                                .padding(.horizontal, 13)
-                                .padding(.vertical, 8)
-                                .background(
-                                    Capsule(style: .continuous)
-                                        .fill(selectedYear == year ? Color.accentColor : Color.secondary.opacity(0.11))
-                                )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
+        HStack(alignment: .top, spacing: 12) {
+            StatisticMetric(title: strings.totalAnswersLabel, value: String(answers))
+            StatisticMetric(title: strings.guestStudyDays, value: days.map(String.init) ?? "—")
+            StatisticMetric(title: strings.guestTopicCount, value: String(topics))
         }
-        .padding(.horizontal, 2)
+    }
+}
+
+private struct StatisticMetric: View {
+    var title: String
+    var value: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.title.weight(.bold)).monospacedDigit()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -1148,12 +945,13 @@ private struct TopicStat: Identifiable {
     var count: Int
     var average: Int
     var best: Int
-    var correctRate: Int
     var levelRange: TopicLevelRange
     var records: [StudyRecord]
     var latestDate: Date
 
     var id: String { topicKey }
+    var scoredLevel: Int? { levelRange.sampleCount > 0 ? levelRange.level.level : nil }
+    var scoredAverage: Int? { levelRange.sampleCount > 0 ? average : nil }
 }
 
 private extension TopicStat {
@@ -1167,7 +965,6 @@ private extension TopicStat {
             count: backend.count,
             average: backend.average,
             best: backend.best,
-            correctRate: backend.correctRate,
             levelRange: levelRange,
             records: backend.records,
             latestDate: backend.latestAt
@@ -1205,12 +1002,12 @@ struct TopicLevelRange: Equatable {
 
     static func calculate(records: [StudyRecord]) -> TopicLevelRange? {
         let scoredRecords = assessmentRecords(from: records).compactMap { record -> (difficulty: Difficulty, score: Int)? in
-            guard !record.isFollowUp, !record.isCustomQuestion,
+            guard let difficulty = record.difficulty, !record.isFollowUp, !record.isCustomQuestion,
                   let score = record.gradingResult?.score else {
                 return nil
             }
 
-            return (record.difficulty, min(max(score, 0), 100))
+            return (difficulty, min(max(score, 0), 100))
         }
         guard !scoredRecords.isEmpty else {
             return nil
@@ -1317,7 +1114,7 @@ private extension TopicLevelRange {
         return TopicLevelRange(
             level: Difficulty(level: backendRange.level),
             average: average,
-            sampleCount: max(backendRange.sampleCount, 1),
+            sampleCount: max(backendRange.sampleCount, 0),
             centerLevel: centerLevel,
             lowerBound: lowerBound,
             upperBound: max(lowerBound + 0.025, upperBound)
@@ -1334,2525 +1131,170 @@ private extension TopicLevelRange {
     }
 }
 
-private struct StatsOverviewSection: View {
-    var topics: [TopicStat]
-    var studyGrowth: BackendStudyGrowth?
-    var activity: BackendStatsActivity?
-    var isActivityLoading: Bool
-    var selectedYear: Int
-    var strings: AppStrings
+struct ActivityHeatmapYear {
+    struct Week: Identifiable {
+        var id: Date
+        var days: [Date?]
+        var monthStart: Int?
+    }
 
-    var body: some View {
-        let achievements = StatsAchievementSnapshot(
-            activity: activity,
-            topics: topics,
-            studyGrowth: studyGrowth,
-            selectedYear: selectedYear,
-            strings: strings
-        )
+    let weeks: [Week]
 
-        VStack(alignment: .leading, spacing: 20) {
-            HStack(alignment: .top, spacing: 0) {
-                StatsAchievementCard(
-                    title: strings.studyStreak,
-                    value: achievements.streakValue,
-                    caption: achievements.streakCaption
-                )
-
-                Divider()
-                    .frame(height: 58)
-
-                StatsAchievementCard(
-                    title: strings.studyGrowthCompact,
-                    value: achievements.growthValue,
-                    caption: achievements.growthCaption
-                )
-
-                Divider()
-                    .frame(height: 58)
-
-                StatsAchievementCard(
-                    title: achievements.periodTitle,
-                    value: achievements.monthValue,
-                    caption: achievements.monthCaption
-                )
-            }
-
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(strings.learningActivity)
-                        .font(.subheadline.weight(.semibold))
-
-                    Spacer()
-
-                    Text(String(selectedYear))
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                }
-
-                if let activity {
-                    StatsYearGrass(activity: activity, selectedYear: selectedYear, strings: strings)
-                } else if isActivityLoading {
-                    ProgressView()
-                        .controlSize(.small)
-                        .frame(maxWidth: .infinity, minHeight: 78)
+    init(year: Int, calendar: Calendar, now: Date = .now) {
+        guard let first = calendar.date(from: DateComponents(year: year, month: 1, day: 1)),
+              let last = calendar.date(from: DateComponents(year: year, month: 12, day: 31)),
+              let firstWeek = calendar.dateInterval(of: .weekOfYear, for: first)?.start else {
+            weeks = []
+            return
+        }
+        let end = min(last, calendar.startOfDay(for: now))
+        var result: [Week] = []
+        var weekStart = firstWeek
+        while first <= end && weekStart <= end {
+            var days: [Date?] = []
+            var monthStart: Int?
+            for offset in 0..<7 {
+                let date = calendar.date(byAdding: .day, value: offset, to: weekStart)
+                if let date, (first...end).contains(date) {
+                    days.append(date)
+                    if calendar.component(.day, from: date) == 1 {
+                        monthStart = calendar.component(.month, from: date)
+                    }
                 } else {
-                    Text(strings.noActivityYet)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 78, alignment: .center)
+                    days.append(nil)
                 }
             }
+            result.append(Week(id: weekStart, days: days, monthStart: monthStart))
+            guard let next = calendar.date(byAdding: .day, value: 7, to: weekStart) else { break }
+            weekStart = next
         }
-        .padding(20)
-        .background(Color(.secondarySystemBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        weeks = result
     }
 }
 
-private struct StatsAchievementCard: View {
-    var title: String
-    var value: String
-    var caption: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-
-            Text(value)
-                .font(.system(size: 30, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.65)
-                .allowsTightening(true)
-
-            Text(caption)
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(.horizontal, 10)
-    }
-}
-
-private struct StatsAchievementSnapshot {
-    var streakValue: String
-    var streakCaption: String
-    var growthValue: String
-    var growthCaption: String
-    var periodTitle: String
-    var monthValue: String
-    var monthCaption: String
-
-    init(
-        activity: BackendStatsActivity?,
-        topics: [TopicStat],
-        studyGrowth: BackendStudyGrowth?,
-        selectedYear: Int,
-        strings: AppStrings
-    ) {
-        let currentYear = Calendar.current.component(.year, from: Date())
-        let isCurrentYear = selectedYear == currentYear
-        let streakDays = isCurrentYear ? (activity?.streakDays ?? 0) : Self.longestStreak(from: activity)
-        streakValue = strings.streakValue(streakDays)
-        streakCaption = isCurrentYear
-            ? (streakDays > 0 ? strings.streakKeepGoing : strings.streakStartToday)
-            : strings.longestStreak
-
-        if let growth = studyGrowth?.roots
-            .filter({ $0.growth != nil })
-            .max(by: { ($0.growth ?? 0) < ($1.growth ?? 0) }),
-           let delta = growth.growth {
-            growthValue = Self.signed(delta)
-            growthCaption = growth.topic
-        } else if let growth = Self.bestGrowth(from: topics) {
-            growthValue = Self.signed(growth.delta)
-            growthCaption = growth.topic
-        } else if let topTopic = topics.max(by: { $0.count < $1.count }) {
-            growthValue = "\(strings.level) \(Self.levelFormatter.string(from: NSNumber(value: topTopic.levelRange.centerLevel)) ?? "\(topTopic.levelRange.level.level)")"
-            growthCaption = topTopic.topic
-        } else {
-            growthValue = "-"
-            growthCaption = strings.noActivityYet
-        }
-
-        periodTitle = isCurrentYear ? strings.thisMonth : strings.selectedYear
-        monthValue = "\(isCurrentYear ? (activity?.monthAnswerCount ?? 0) : Self.yearAnswerCount(from: activity))"
-        let activeDays = isCurrentYear ? Self.currentMonthActiveDays(from: activity) : Self.yearActiveDays(from: activity)
-        let focusTopic = isCurrentYear ? Self.currentMonthTopTopic(from: activity) : Self.yearTopTopic(from: activity)
-        if let focusTopic {
-            monthCaption = isCurrentYear
-                ? strings.monthSummaryWithTopic(days: activeDays, topic: focusTopic)
-                : strings.yearSummaryWithTopic(days: activeDays, topic: focusTopic)
-        } else {
-            monthCaption = isCurrentYear ? strings.monthSummary(days: activeDays) : strings.yearSummary(days: activeDays)
-        }
-    }
-
-    private static func bestGrowth(from topics: [TopicStat]) -> (topic: String, delta: Double)? {
-        topics
-            .compactMap { stat -> (topic: String, delta: Double)? in
-                let records = TopicLevelRange.assessmentRecords(from: stat.records)
-                    .sorted { statsDate(for: $0) < statsDate(for: $1) }
-                guard records.count >= 2 else {
-                    return nil
-                }
-
-                let splitIndex = max(1, records.count / 2)
-                guard
-                    let startRange = TopicLevelRange.calculate(records: Array(records.prefix(splitIndex))),
-                    let endRange = TopicLevelRange.calculate(records: records)
-                else {
-                    return nil
-                }
-
-                return (stat.topic, endRange.centerLevel - startRange.centerLevel)
-            }
-            .max { $0.delta < $1.delta }
-    }
-
-    private static func signed(_ value: Double) -> String {
-        let formatted = levelFormatter.string(from: NSNumber(value: value)) ?? "0"
-        return value > 0 ? "+\(formatted)" : formatted
-    }
-
-    private static func currentMonthActiveDays(from activity: BackendStatsActivity?) -> Int {
-        guard let activity else {
-            return 0
-        }
-
-        let calendar = Calendar.current
-        let now = Date()
-        return activity.days.filter { day in
-            day.answerCount > 0
-                && calendar.component(.year, from: day.date) == calendar.component(.year, from: now)
-                && calendar.component(.month, from: day.date) == calendar.component(.month, from: now)
-        }
-        .count
-    }
-
-    private static func currentMonthTopTopic(from activity: BackendStatsActivity?) -> String? {
-        guard let activity else {
-            return nil
-        }
-
-        let calendar = Calendar.current
-        let now = Date()
-        let topics = activity.days
-            .filter {
-                calendar.component(.year, from: $0.date) == calendar.component(.year, from: now)
-                    && calendar.component(.month, from: $0.date) == calendar.component(.month, from: now)
-            }
-            .flatMap(\.topics)
-        return StatsTopicFocusPolicy.topTopic(from: topics)
-    }
-
-    private static func yearAnswerCount(from activity: BackendStatsActivity?) -> Int {
-        activity?.days.reduce(0) { $0 + $1.answerCount } ?? 0
-    }
-
-    private static func yearActiveDays(from activity: BackendStatsActivity?) -> Int {
-        activity?.days.filter { $0.answerCount > 0 }.count ?? 0
-    }
-
-    private static func yearTopTopic(from activity: BackendStatsActivity?) -> String? {
-        guard let activity else {
-            return nil
-        }
-
-        return StatsTopicFocusPolicy.topTopic(from: activity.days.flatMap(\.topics))
-    }
-
-    private static func longestStreak(from activity: BackendStatsActivity?) -> Int {
-        guard let activity else {
-            return 0
-        }
-
-        var best = 0
-        var current = 0
-        for day in activity.days.sorted(by: { $0.date < $1.date }) {
-            if day.answerCount > 0 {
-                current += 1
-                best = max(best, current)
-            } else {
-                current = 0
-            }
-        }
-        return best
-    }
-
-    private static func statsDate(for record: StudyRecord) -> Date {
-        record.answeredAt ?? record.question.createdAt
-    }
-
-    private static let levelFormatter: NumberFormatter = {
-        let formatter = NumberFormatter()
-        formatter.minimumFractionDigits = 1
-        formatter.maximumFractionDigits = 1
-        return formatter
-    }()
-}
-
-private struct StatsYearGrass: View {
+private struct ActivityHeatmap: View {
     var activity: BackendStatsActivity
     var selectedYear: Int
     var strings: AppStrings
-    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
-    @State private var selectedDay: BackendStatsActivityDay?
+    @State private var selectedDate: Date?
+    @ScaledMetric(relativeTo: .caption) private var cell: CGFloat = 13
+    @ScaledMetric(relativeTo: .caption) private var monthHeight: CGFloat = 19
+    private let gap: CGFloat = 4
+    @Environment(\.colorScheme) private var colorScheme: ColorScheme
 
-    private var weekdayLabels: [String] {
-        switch strings.language {
-        case .korean:
-            ["월", "화", "수", "목", "금", "토", "일"]
-        case .english:
-            ["M", "T", "W", "T", "F", "S", "S"]
-        case .japanese:
-            ["月", "火", "水", "木", "金", "土", "日"]
-        }
-    }
-
-    private var accessibilityDays: [BackendStatsActivityDay] {
-        activity.days
-            .filter {
-                Self.weekCalendar.component(.year, from: $0.date) == selectedYear
-                    && $0.answerCount > 0
-            }
-            .sorted { $0.date < $1.date }
-    }
-
-    private var accessibilityValue: String {
-        if let selectedDay,
-           Self.weekCalendar.component(.year, from: selectedDay.date) == selectedYear {
-            return displayText(for: selectedDay)
-        }
-        let total = accessibilityDays.reduce(0) { $0 + $1.answerCount }
-        return "\(total) \(strings.answersUnit)"
+    private var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = strings.language.locale
+        calendar.timeZone = .gmt
+        calendar.firstWeekday = 2
+        return calendar
     }
 
     var body: some View {
-        let weeks = Self.weeks(from: activity.days, selectedYear: selectedYear)
-
+        let cal = calendar
+        let year = ActivityHeatmapYear(year: selectedYear, calendar: cal)
+        let active = activity.days.filter { $0.answerCount > 0 && cal.component(.year, from: $0.date) == selectedYear }
+        let records = Dictionary(active.map { (cal.startOfDay(for: $0.date), $0) }, uniquingKeysWith: { first, _ in first })
         VStack(alignment: .leading, spacing: 8) {
             ScrollViewReader { proxy in
                 HStack(alignment: .top, spacing: 6) {
-                    VStack(spacing: Self.cellSpacing) {
-                        Color.clear
-                            .frame(width: Self.weekdayLabelWidth, height: Self.monthLabelHeight)
-                        ForEach(weekdayLabels.indices, id: \.self) { index in
-                            Text(weekdayLabels[index])
-                                .font(.system(size: 8, weight: .medium))
-                                .foregroundStyle(.secondary)
-                                .frame(width: Self.weekdayLabelWidth, height: Self.cellSize, alignment: .trailing)
+                    VStack(alignment: .trailing, spacing: gap) {
+                        Color.clear.frame(height: monthHeight)
+                        ForEach(0..<7, id: \.self) { row in
+                            let symbol = cal.shortStandaloneWeekdaySymbols[(row + cal.firstWeekday - 1) % 7]
+                            Text(symbol).font(.caption2).foregroundStyle(.secondary)
+                                .fixedSize().frame(height: cell)
+                                .opacity(row == 0 || row == 2 || row == 4 ? 1 : 0)
                         }
                     }
+                    .fixedSize(horizontal: true, vertical: false)
 
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 5) {
-                            HStack(alignment: .top, spacing: Self.cellSpacing) {
-                                ForEach(weeks) { week in
-                                    Text(week.monthLabel)
-                                        .font(.system(size: 8, weight: .medium))
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                        .fixedSize(horizontal: true, vertical: false)
-                                        .frame(width: Self.cellSize, height: Self.monthLabelHeight, alignment: .leading)
-                                        .zIndex(week.monthLabel.isEmpty ? 0 : 1)
-                                }
-                            }
-
-                            HStack(alignment: .top, spacing: Self.cellSpacing) {
-                                ForEach(weeks) { week in
-                                    VStack(spacing: Self.cellSpacing) {
-                                        ForEach(week.days) { day in
-                                            Button {
-                                                if accessibilityReduceMotion {
-                                                    selectedDay = day
-                                                } else {
-                                                    withAnimation(.smooth(duration: 0.16)) {
-                                                        selectedDay = day
+                    ScrollView(.horizontal) {
+                        HStack(alignment: .top, spacing: gap) {
+                            ForEach(year.weeks) { week in
+                                VStack(spacing: gap) {
+                                    Color.clear.frame(width: cell, height: monthHeight)
+                                        .overlay(alignment: week.id == year.weeks.last?.id ? .trailing : .leading) {
+                                            if let month = week.monthStart {
+                                                Text(cal.shortStandaloneMonthSymbols[month - 1])
+                                                    .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                                    .fixedSize()
+                                            }
+                                        }
+                                    ForEach(week.days.indices, id: \.self) { row in
+                                        if let date = week.days[row] {
+                                            let count = records[date]?.answerCount ?? 0
+                                            RoundedRectangle(cornerRadius: 3)
+                                                .fill(activityColor(for: count))
+                                                .frame(width: cell, height: cell)
+                                                .overlay {
+                                                    if selectedDate == date {
+                                                        RoundedRectangle(cornerRadius: 4)
+                                                            .strokeBorder(.primary, lineWidth: 1.5).padding(-2)
                                                     }
                                                 }
-                                            } label: {
-                                                Rectangle()
-                                                    .fill(color(for: day.answerCount))
-                                                    .frame(width: Self.cellSize, height: Self.cellSize)
-                                                    .overlay {
-                                                        if selectedDay?.id == day.id {
-                                                            Rectangle()
-                                                                .stroke(Color.primary.opacity(0.75), lineWidth: 1)
-                                                        }
-                                                    }
-                                            }
-                                            .buttonStyle(.plain)
-                                            .accessibilityHidden(true)
+                                                .padding(gap / 2)
+                                                .contentShape(Rectangle())
+                                                .onTapGesture { selectedDate = date }
+                                                .padding(-gap / 2)
+                                        } else {
+                                            Color.clear.frame(width: cell, height: cell)
                                         }
                                     }
-                                    .id(week.id)
                                 }
+                                .id(week.id)
                             }
                         }
-                        .padding(.vertical, 2)
+                        .padding(2)
                     }
-                }
-                .padding(8)
-                .background(Color.secondary.opacity(0.035))
-                .overlay {
-                    Rectangle()
-                        .stroke(Color.secondary.opacity(0.16), lineWidth: 1)
+                    .scrollIndicators(.hidden)
+                    .defaultScrollAnchor(.trailing)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(strings.learningActivity)
-                .accessibilityValue(accessibilityValue)
-                .accessibilityAdjustableAction(adjustSelectedDay)
-                .onAppear {
-                    scrollToLatestWeek(proxy, weeks: weeks)
-                }
-                .onChange(of: selectedYear) {
-                    selectedDay = nil
-                    scrollToLatestWeek(proxy, weeks: weeks)
-                }
-                .onChange(of: activity.days.count) {
-                    scrollToLatestWeek(proxy, weeks: weeks)
+                .accessibilityValue(selectedDate.map { detail(for: $0, record: records[$0]) } ?? strings.yearSummary(days: records.count))
+                .accessibilityAdjustableAction { direction in
+                    let dates = records.keys.sorted()
+                    switch direction {
+                    case .increment:
+                        selectedDate = dates.first { $0 > (selectedDate ?? .distantPast) } ?? dates.last
+                    case .decrement:
+                        selectedDate = dates.last { $0 < (selectedDate ?? .distantFuture) } ?? dates.first
+                    @unknown default: break
+                    }
+                    if let selectedDate, let week = cal.dateInterval(of: .weekOfYear, for: selectedDate) {
+                        proxy.scrollTo(week.start, anchor: .center)
+                    }
                 }
             }
-
-            if let selectedDay {
-                Text(displayText(for: selectedDay))
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+            if let selectedDate {
+                Text(detail(for: selectedDate, record: records[selectedDate]))
+                    .font(.footnote).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
-    private func scrollToLatestWeek(_ proxy: ScrollViewProxy, weeks: [ActivityWeek]) {
-        guard let lastID = weeks.last?.id else {
-            return
-        }
-        DispatchQueue.main.async {
-            if accessibilityReduceMotion {
-                proxy.scrollTo(lastID, anchor: .trailing)
-            } else {
-                withAnimation(.smooth(duration: 0.2)) {
-                    proxy.scrollTo(lastID, anchor: .trailing)
-                }
-            }
-        }
-    }
-
-    private func adjustSelectedDay(_ direction: AccessibilityAdjustmentDirection) {
-        let days = accessibilityDays
-        guard !days.isEmpty else {
-            return
-        }
-
-        let selectedIndex = selectedDay.flatMap { selectedDay in
-            days.firstIndex(where: { $0.id == selectedDay.id })
-        }
-        switch direction {
-        case .increment:
-            selectedDay = days[min((selectedIndex ?? -1) + 1, days.count - 1)]
-        case .decrement:
-            selectedDay = days[max((selectedIndex ?? days.count) - 1, 0)]
-        @unknown default:
-            break
-        }
-    }
-
-    private func color(for count: Int) -> Color {
+    private func activityColor(for count: Int) -> Color {
+        guard count > 0 else { return .primary.opacity(0.09) }
+        let green = colorScheme == .dark
+            ? Color(red: 0.32, green: 0.86, blue: 0.49)
+            : Color(red: 0.07, green: 0.44, blue: 0.21)
         switch count {
-        case 6...:
-            return Color.green.opacity(0.94)
-        case 4...5:
-            return Color.green.opacity(0.74)
-        case 2...3:
-            return Color.green.opacity(0.54)
-        case 1:
-            return Color.green.opacity(0.31)
-        default:
-            return Color.secondary.opacity(0.13)
+        case 1: return green.opacity(0.40)
+        case 2...3: return green.opacity(0.60)
+        case 4...5: return green.opacity(0.80)
+        default: return green
         }
     }
 
-    private func displayText(for day: BackendStatsActivityDay) -> String {
-        var parts = ["\(Self.dateFormatter.string(from: day.date))", "\(day.answerCount) \(strings.answersUnit)"]
-        if let bestLevel = day.bestLevel {
-            parts.append("\(strings.level) \(String(format: "%.1f", bestLevel))")
+    private func detail(for date: Date, record: BackendStatsActivityDay?) -> String {
+        let format = Date.FormatStyle(locale: strings.language.locale, calendar: calendar, timeZone: .gmt)
+        var parts = [date.formatted(format.month().day()), strings.growthAnswerCount(record?.answerCount ?? 0)]
+        if let level = record?.bestLevel {
+            parts.append("\(strings.level) \(String(format: "%.1f", level))")
         }
-        if let topic = day.topics.first {
-            parts.append(topic)
-        }
+        if let topic = record?.topics.first { parts.append(topic) }
         return parts.joined(separator: " · ")
-    }
-
-    private static func weeks(from days: [BackendStatsActivityDay], selectedYear: Int) -> [ActivityWeek] {
-        let calendar = Self.weekCalendar
-
-        var yearStartComponents = DateComponents()
-        yearStartComponents.calendar = calendar
-        yearStartComponents.timeZone = calendar.timeZone
-        yearStartComponents.year = selectedYear
-        yearStartComponents.month = 1
-        yearStartComponents.day = 1
-
-        guard let yearStart = calendar.date(from: yearStartComponents),
-              let yearEnd = calendar.date(byAdding: DateComponents(year: 1, day: -1), to: yearStart) else {
-            return []
-        }
-
-        let today = calendar.startOfDay(for: Date())
-        let currentYear = calendar.component(.year, from: today)
-        let lastContentDay = selectedYear == currentYear ? min(today, yearEnd) : yearEnd
-        guard yearStart <= lastContentDay else {
-            return []
-        }
-
-        let daysByStartOfDay = days.reduce(into: [Date: BackendStatsActivityDay]()) { result, day in
-            let key = calendar.startOfDay(for: day.date)
-            result[key] = day
-        }
-
-        let dayCount = calendar.dateComponents([.day], from: yearStart, to: lastContentDay).day ?? 0
-        let contentDays = (0...max(dayCount, 0)).compactMap { offset -> BackendStatsActivityDay? in
-            guard let date = calendar.date(byAdding: .day, value: offset, to: yearStart) else {
-                return nil
-            }
-            return daysByStartOfDay[date] ?? BackendStatsActivityDay(date: date, answerCount: 0, topicCount: 0, topics: [], bestLevel: nil)
-        }
-
-        let weekday = calendar.component(.weekday, from: yearStart)
-        let leadingEmptyCount = (weekday - calendar.firstWeekday + 7) % 7
-        let emptyDays = (0..<leadingEmptyCount).compactMap { offset -> BackendStatsActivityDay? in
-            guard let date = calendar.date(byAdding: .day, value: -(leadingEmptyCount - offset), to: yearStart) else {
-                return nil
-            }
-            return BackendStatsActivityDay(date: date, answerCount: 0, topicCount: 0, topics: [], bestLevel: nil)
-        }
-
-        var paddedDays = emptyDays + contentDays
-        let trailingEmptyCount = (7 - (paddedDays.count % 7)) % 7
-        if let last = paddedDays.last, trailingEmptyCount > 0 {
-            let trailingDays = (1...trailingEmptyCount).compactMap { offset -> BackendStatsActivityDay? in
-                guard let date = calendar.date(byAdding: .day, value: offset, to: last.date) else {
-                    return nil
-                }
-                return BackendStatsActivityDay(date: date, answerCount: 0, topicCount: 0, topics: [], bestLevel: nil)
-            }
-            paddedDays.append(contentsOf: trailingDays)
-        }
-        return stride(from: 0, to: paddedDays.count, by: 7).map { start in
-            let slice = Array(paddedDays[start..<min(start + 7, paddedDays.count)])
-            return ActivityWeek(days: slice, selectedYear: selectedYear)
-        }
-    }
-
-    private static let cellSize: CGFloat = 11
-    private static let cellSpacing: CGFloat = 3
-    private static let monthLabelHeight: CGFloat = 12
-    private static let weekdayLabelWidth: CGFloat = 18
-    private static var weekCalendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.locale = Locale(identifier: "ko_KR")
-        calendar.timeZone = .current
-        calendar.firstWeekday = 2
-        return calendar
-    }
-
-    private static let dateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "M/d"
-        return formatter
-    }()
-}
-
-private struct ActivityWeek: Identifiable {
-    var days: [BackendStatsActivityDay]
-    var selectedYear: Int
-
-    var id: Date {
-        days.first?.date ?? Date.distantPast
-    }
-
-    var monthLabel: String {
-        let calendar = Self.weekCalendar
-        guard let monthStart = days.first(where: {
-            calendar.component(.year, from: $0.date) == selectedYear &&
-                calendar.component(.day, from: $0.date) == 1
-        }) else {
-            return ""
-        }
-        return "\(calendar.component(.month, from: monthStart.date))"
-    }
-
-    private static var weekCalendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.locale = Locale(identifier: "ko_KR")
-        calendar.timeZone = .current
-        calendar.firstWeekday = 2
-        return calendar
-    }
-}
-
-private struct StudyGrowthPeriodPicker: View {
-    @Binding var selection: StudyGrowthPeriod
-    var strings: AppStrings
-
-    var body: some View {
-        HStack(spacing: 8) {
-            ForEach(StudyGrowthPeriod.allCases) { period in
-                Button {
-                    selection = period
-                } label: {
-                    Text(period.title(strings: strings))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(selection == period ? Color.white : Color.primary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 9)
-                        .background(
-                            selection == period
-                                ? Color.accentColor
-                                : Color.secondary.opacity(0.11),
-                            in: Capsule(style: .continuous)
-                        )
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-}
-
-private struct StudyGrowthHelpView: View {
-    var strings: AppStrings
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    growthHelpRow(
-                        number: "1",
-                        title: strings.growthHelpAbilityTitle,
-                        body: strings.growthHelpAbilityBody
-                    )
-                    growthHelpRow(
-                        number: "2",
-                        title: strings.growthHelpComparisonTitle,
-                        body: strings.growthHelpComparisonBody
-                    )
-                    growthHelpRow(
-                        number: "3",
-                        title: strings.growthHelpTreeTitle,
-                        body: strings.growthHelpTreeBody
-                    )
-                    growthHelpRow(
-                        number: "4",
-                        title: strings.growthHelpSummaryTitle,
-                        body: strings.growthHelpSummaryBody
-                    )
-                }
-            }
-            .navigationTitle(strings.growthCalculationHelp)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(strings.done) {
-                        dismiss()
-                    }
-                }
-            }
-        }
-    }
-
-    private func growthHelpRow(number: String, title: String, body: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Text(number)
-                .font(.caption.weight(.bold))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 26, height: 26)
-                .background(Color.accentColor.opacity(0.12), in: Circle())
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                Text(body)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(.vertical, 5)
-    }
-}
-
-private struct StudyGrowthRootSection: View {
-    var growth: BackendStudyGrowth
-    var strings: AppStrings
-
-    var body: some View {
-        if growth.roots.isEmpty {
-            ContentUnavailableView(
-                strings.noGrowthRecords,
-                systemImage: "chart.line.uptrend.xyaxis",
-                description: Text(strings.noGrowthRecordsDescription)
-            )
-            .frame(maxWidth: .infinity, minHeight: 210)
-        } else {
-            VStack(spacing: 0) {
-                HStack {
-                    Spacer()
-
-                    HStack(spacing: 12) {
-                        Label(strings.previousAbility, systemImage: "circle")
-                        Label(strings.currentAbility, systemImage: "circle.fill")
-                    }
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                .padding(.bottom, 8)
-
-                ForEach(Array(growth.roots.enumerated()), id: \.element.id) { index, root in
-                    NavigationLink {
-                        StudyGrowthDetailView(
-                            growth: growth,
-                            rootStudyID: root.studyId,
-                            strings: strings
-                        )
-                    } label: {
-                        StudyGrowthOverviewRow(root: root, strings: strings)
-                    }
-                    .buttonStyle(.plain)
-
-                    if index < growth.roots.count - 1 {
-                        Divider()
-                            .padding(.leading, 16)
-                    }
-                }
-            }
-            .background(Color(.secondarySystemBackground))
-            .overlay {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(Color.secondary.opacity(0.08), lineWidth: 1)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        }
-    }
-}
-
-private struct StudyGrowthOverviewRow: View {
-    var root: BackendStudyGrowthRoot
-    var strings: AppStrings
-
-    private var trendValues: [Double] {
-        if let trendPoints = root.trendPoints, !trendPoints.isEmpty {
-            return trendPoints
-                .sorted { $0.measuredAt < $1.measuredAt }
-                .map(\.level)
-        }
-        return root.trend
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(root.topic)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-
-                Text(strings.treeSummary)
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(Color.accentColor)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(Color.accentColor.opacity(0.11), in: Capsule())
-
-                Spacer(minLength: 8)
-
-                StudyGrowthDeltaLabel(growth: root.growth, strings: strings)
-
-                Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(.tertiary)
-            }
-
-            HStack(spacing: 12) {
-                StudyGrowthRangeTrack(
-                    previous: root.previousLevel,
-                    current: root.currentLevel,
-                    growth: root.growth
-                )
-
-                if !trendValues.isEmpty {
-                    StudyGrowthPixelSparkline(
-                        values: trendValues,
-                        color: StudyGrowthFormat.color(root.growth)
-                    )
-                    .frame(width: 76)
-                }
-            }
-            .frame(height: 36)
-
-            HStack {
-                Text(strings.growthPositionSummary(
-                    previous: StudyGrowthFormat.level(root.previousLevel),
-                    current: StudyGrowthFormat.level(root.currentLevel)
-                ))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-
-                Spacer()
-
-                Text(strings.measuredTopics(root.measuredTopicCount, total: root.totalTopicCount))
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 13)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct StudyGrowthRangeTrack: View {
-    var previous: Double?
-    var current: Double?
-    var growth: Double?
-
-    private let tileSpacing: CGFloat = 3
-
-    private var previousTile: Int? {
-        previous.map(PixelChartLayoutPolicy.quantizedAbility)
-    }
-
-    private var currentTile: Int? {
-        current.map(PixelChartLayoutPolicy.quantizedAbility)
-    }
-
-    private var changeSpan: ClosedRange<Int>? {
-        guard let previousTile, let currentTile else {
-            return nil
-        }
-        return min(previousTile, currentTile)...max(previousTile, currentTile)
-    }
-
-    private var changeColor: Color {
-        StudyGrowthFormat.color(growth)
-    }
-
-    var body: some View {
-        GeometryReader { proxy in
-            let availableTileWidth = max(
-                proxy.size.width - tileSpacing * CGFloat(PixelChartLayoutPolicy.maximumAbility - 1),
-                CGFloat(PixelChartLayoutPolicy.maximumAbility)
-            ) / CGFloat(PixelChartLayoutPolicy.maximumAbility)
-            let tileSide = min(max(floor(availableTileWidth), 7), 18)
-            let meterWidth = tileSide * CGFloat(PixelChartLayoutPolicy.maximumAbility)
-                + tileSpacing * CGFloat(PixelChartLayoutPolicy.maximumAbility - 1)
-
-            VStack(spacing: 3) {
-                HStack(spacing: tileSpacing) {
-                    ForEach(
-                        PixelChartLayoutPolicy.minimumAbility...PixelChartLayoutPolicy.maximumAbility,
-                        id: \.self
-                    ) { ability in
-                        ZStack {
-                            Rectangle()
-                                .fill(
-                                    changeSpan?.contains(ability) == true
-                                        ? changeColor.opacity(0.22)
-                                        : Color.secondary.opacity(0.12)
-                                )
-
-                            if ability == currentTile {
-                                Rectangle()
-                                    .fill(changeColor)
-                                    .padding(2)
-                            }
-
-                            if ability == previousTile {
-                                Rectangle()
-                                    .stroke(Color.secondary, lineWidth: 2)
-                            }
-                        }
-                        .frame(width: tileSide, height: tileSide)
-                    }
-                }
-
-                HStack {
-                    Text("1")
-                    Spacer()
-                    Text("10")
-                }
-                .font(.system(size: 9, weight: .medium, design: .rounded))
-                .foregroundStyle(.tertiary)
-                .frame(width: meterWidth)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-private struct StudyGrowthPixelSparkline: View {
-    var values: [Double]
-    var color: Color
-
-    var body: some View {
-        Canvas { context, size in
-            let frame = CGRect(
-                x: 3,
-                y: 3,
-                width: max(size.width - 6, 1),
-                height: max(size.height - 6, 1)
-            )
-            var grid = Path()
-            for row in 0..<PixelChartLayoutPolicy.maximumAbility {
-                let progress = CGFloat(row)
-                    / CGFloat(PixelChartLayoutPolicy.maximumAbility - 1)
-                let y = frame.maxY - frame.height * progress
-                grid.move(to: CGPoint(x: frame.minX, y: y))
-                grid.addLine(to: CGPoint(x: frame.maxX, y: y))
-            }
-            context.stroke(
-                grid,
-                with: .color(Color.secondary.opacity(0.10)),
-                lineWidth: 0.5
-            )
-
-            let points = values.enumerated().map { index, value in
-                let xProgress = CGFloat(index) / CGFloat(max(values.count - 1, 1))
-                let yProgress = PixelChartLayoutPolicy.normalizedAbility(value)
-                return CGPoint(
-                    x: frame.minX + frame.width * xProgress,
-                    y: frame.maxY - frame.height * yProgress
-                )
-            }
-            let staircase = PixelChartLayoutPolicy.staircasePoints(points)
-            if let first = staircase.first {
-                var path = Path()
-                path.move(to: first)
-                staircase.dropFirst().forEach { path.addLine(to: $0) }
-                context.stroke(
-                    path,
-                    with: .color(color),
-                    style: StrokeStyle(lineWidth: 2, lineCap: .butt, lineJoin: .miter)
-                )
-            }
-
-            for point in points {
-                var marker = Path()
-                marker.addRect(
-                    CGRect(
-                        x: point.x - 2,
-                        y: point.y - 2,
-                        width: 4,
-                        height: 4
-                    )
-                )
-                context.fill(marker, with: .color(color))
-            }
-        }
-        .background(Color.secondary.opacity(0.045))
-        .overlay {
-            Rectangle()
-                .stroke(Color.secondary.opacity(0.16), lineWidth: 1)
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-private struct StudyGrowthDetailView: View {
-    var growth: BackendStudyGrowth
-    var rootStudyID: Int
-    var strings: AppStrings
-
-    private var root: BackendStudyGrowthRoot? {
-        growth.roots.first { $0.studyId == rootStudyID }
-    }
-
-    private var rootNode: BackendStudyGrowthNode? {
-        growth.nodes.first { $0.studyId == rootStudyID }
-    }
-
-    private var nodes: [BackendStudyGrowthNode] {
-        growth.nodes.filter { $0.rootStudyId == rootStudyID }
-    }
-
-    private var orderedNodes: [BackendStudyGrowthNode] {
-        let children = Dictionary(grouping: nodes.filter { $0.parentStudyId != nil }) {
-            $0.parentStudyId ?? -1
-        }
-        var result: [BackendStudyGrowthNode] = []
-        var visited = Set<Int>()
-
-        func append(_ node: BackendStudyGrowthNode) {
-            guard visited.insert(node.studyId).inserted else {
-                return
-            }
-            result.append(node)
-            for child in (children[node.studyId] ?? []).sorted(by: nodeOrdering) {
-                append(child)
-            }
-        }
-
-        if let rootNode {
-            append(rootNode)
-        }
-        for node in nodes.sorted(by: nodeOrdering) where !visited.contains(node.studyId) {
-            append(node)
-        }
-        return result
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            if let root, let rootNode {
-                StudyGrowthTreeCard(
-                    root: root,
-                    rootNode: rootNode,
-                    orderedNodes: orderedNodes,
-                    strings: strings
-                )
-                .frame(maxHeight: .infinity)
-            } else {
-                ContentUnavailableView(
-                    strings.noGrowthRecords,
-                    systemImage: "point.3.connected.trianglepath.dotted",
-                    description: Text(strings.noGrowthRecordsDescription)
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle(root?.topic ?? strings.growthDetails)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
-    }
-
-    private func nodeOrdering(
-        _ lhs: BackendStudyGrowthNode,
-        _ rhs: BackendStudyGrowthNode
-    ) -> Bool {
-        if lhs.sortOrder != rhs.sortOrder {
-            return lhs.sortOrder < rhs.sortOrder
-        }
-        return lhs.studyId < rhs.studyId
-    }
-}
-
-private struct StudyGrowthTreeItem: Identifiable {
-    var node: BackendStudyGrowthNode
-    var localDepth: Int
-    var continuingAncestorDepths: Set<Int>
-    var isLastSibling: Bool
-
-    var id: Int { node.studyId }
-}
-
-private struct StudyGrowthTreeCard: View {
-    @EnvironmentObject private var appState: AppState
-    @State private var zoomMultiplier: CGFloat = 1
-    @State private var zoomStartMultiplier: CGFloat = 1
-    @State private var isZoomGestureActive = false
-
-    var root: BackendStudyGrowthRoot
-    var rootNode: BackendStudyGrowthNode
-    var orderedNodes: [BackendStudyGrowthNode]
-    var strings: AppStrings
-
-    private var nodesByID: [Int: BackendStudyGrowthNode] {
-        Dictionary(uniqueKeysWithValues: orderedNodes.map { ($0.studyId, $0) })
-    }
-
-    private var snapshot: StudyTreeLayoutSnapshot? {
-        guard let rootRoom = appState.backendStudyRoom(id: root.studyId) else {
-            return nil
-        }
-        return StudyTreeLayoutSnapshot(
-            root: rootRoom,
-            rooms: appState.backendStudyRooms
-        )
-    }
-
-    private var nodeOffsets: [Int: CGSize] {
-        appState.loadStudyTreeNodeOffsets(rootStudyID: root.studyId)
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            summary
-
-            Divider()
-                .padding(.leading, 18)
-
-            if let snapshot {
-                treeCanvas(snapshot)
-            } else {
-                ContentUnavailableView(
-                    strings.noGrowthRecords,
-                    systemImage: "point.3.connected.trianglepath.dotted"
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .background(Color(.secondarySystemBackground))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(Color.secondary.opacity(0.08), lineWidth: 1)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
-
-    private var summary: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(strings.studyStatusTree)
-                        .font(.headline)
-                    Text(strings.studyStatusTreeDescription)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer(minLength: 8)
-            }
-
-            HStack(spacing: 8) {
-                StudyGrowthSummaryMetric(
-                    value: "\(root.answerCount)",
-                    label: strings.totalLearningShort
-                )
-                StudyGrowthSummaryMetric(
-                    value: "\(root.totalTopicCount)",
-                    label: strings.totalTopicsShort
-                )
-                StudyGrowthSummaryMetric(
-                    value: "\(root.measuredTopicCount)",
-                    label: strings.measuredTopicsShort
-                )
-            }
-        }
-        .padding(18)
-    }
-
-    private func treeCanvas(_ snapshot: StudyTreeLayoutSnapshot) -> some View {
-        GeometryReader { geometry in
-            let canvasLayout = StudyTreeCanvasPolicy.expandedLayout(
-                baseCenters: snapshot.centerByRoomID,
-                nodeOffsets: nodeOffsets,
-                baseCanvasSize: snapshot.size,
-                nodeSize: StudyTreeLayoutSnapshot.nodeSize
-            )
-            let fittedScale = StudyTreeViewportPolicy.fittedZoomScale(
-                canvasSize: canvasLayout.size,
-                viewportSize: geometry.size
-            )
-            let zoomScale = min(
-                max(
-                    fittedScale * zoomMultiplier,
-                    StudyTreeViewportPolicy.minimumZoomScale
-                ),
-                StudyTreeViewportPolicy.maximumZoomScale
-            )
-            let scaledCanvasSize = CGSize(
-                width: canvasLayout.size.width * zoomScale,
-                height: canvasLayout.size.height * zoomScale
-            )
-
-            ZStack {
-                ScrollView([.horizontal, .vertical]) {
-                    ZStack(alignment: .topLeading) {
-                        Canvas { context, _ in
-                            for edge in snapshot.edges {
-                                let parent = renderedCenter(
-                                    edge.parent,
-                                    roomID: edge.parentID,
-                                    canvasLayout: canvasLayout
-                                )
-                                let child = renderedCenter(
-                                    edge.child,
-                                    roomID: edge.childID,
-                                    canvasLayout: canvasLayout
-                                )
-                                guard let edgeGeometry = StudyTreeEdgePolicy.directionalGeometry(
-                                    parent: parent,
-                                    child: child,
-                                    nodeRadius: StudyTreeLayoutSnapshot.nodeSize.width / 2 + 4
-                                ) else {
-                                    continue
-                                }
-
-                                StudyTreeConnector.draw(
-                                    edgeGeometry,
-                                    in: &context
-                                )
-                            }
-                        }
-
-                        ForEach(snapshot.placements) { placement in
-                            if let node = nodesByID[placement.id] {
-                                NavigationLink {
-                                    StudyGrowthNodeDetailView(node: node, strings: strings)
-                                } label: {
-                                    StudyGrowthScoreTreeNode(
-                                        topic: node.topic,
-                                        currentLevel: node.currentLevel,
-                                        growth: node.growth,
-                                        strings: strings
-                                    )
-                                }
-                                .buttonStyle(.plain)
-                                .position(
-                                    renderedCenter(
-                                        placement.center,
-                                        roomID: placement.id,
-                                        canvasLayout: canvasLayout
-                                    )
-                                )
-                            }
-                        }
-                    }
-                    .frame(width: canvasLayout.size.width, height: canvasLayout.size.height)
-                    .scaleEffect(zoomScale, anchor: .topLeading)
-                    .frame(
-                        width: scaledCanvasSize.width,
-                        height: scaledCanvasSize.height,
-                        alignment: .topLeading
-                    )
-                    .frame(
-                        width: max(geometry.size.width, scaledCanvasSize.width),
-                        height: max(geometry.size.height, scaledCanvasSize.height),
-                        alignment: .center
-                    )
-                }
-                .simultaneousGesture(zoomGesture)
-            }
-        }
-    }
-
-    private var zoomGesture: some Gesture {
-        MagnifyGesture()
-            .onChanged { value in
-                if !isZoomGestureActive {
-                    isZoomGestureActive = true
-                    zoomStartMultiplier = zoomMultiplier
-                }
-                zoomMultiplier = min(
-                    max(zoomStartMultiplier * value.magnification, 0.6),
-                    3
-                )
-            }
-            .onEnded { _ in
-                isZoomGestureActive = false
-                zoomStartMultiplier = zoomMultiplier
-            }
-    }
-
-    private func renderedCenter(
-        _ center: CGPoint,
-        roomID: Int,
-        canvasLayout: StudyTreeCanvasLayout
-    ) -> CGPoint {
-        let offset = StudyTreeCanvasPolicy.sanitizedOffset(nodeOffsets[roomID] ?? .zero)
-        return CGPoint(
-            x: center.x + offset.width + canvasLayout.translation.width,
-            y: center.y + offset.height + canvasLayout.translation.height
-        )
-    }
-
-}
-
-private struct StudyGrowthScoreTreeNode: View {
-    var topic: String
-    var currentLevel: Double?
-    var growth: Double?
-    var strings: AppStrings
-
-    private var nodeColor: Color {
-        guard currentLevel != nil else {
-            return .secondary.opacity(0.65)
-        }
-        if let growth, growth < -0.15 {
-            return .orange
-        }
-        return .accentColor
-    }
-
-    private var fillFraction: CGFloat {
-        guard let currentLevel else {
-            return 0
-        }
-        return CGFloat(min(max(currentLevel / 10, 0), 1))
-    }
-
-    var body: some View {
-        VStack(spacing: 4) {
-            Text(topic)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.primary)
-                .lineLimit(2)
-                .multilineTextAlignment(.center)
-
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(StudyGrowthFormat.level(currentLevel))
-                    .font(.system(size: 19, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                Text("/10")
-                    .font(.system(size: 8, weight: .semibold, design: .rounded))
-            }
-            .foregroundStyle(nodeColor)
-
-            Text(growth.map(StudyGrowthFormat.delta) ?? strings.measuringGrowth)
-                .font(.caption2.weight(.bold))
-                .monospacedDigit()
-                .foregroundStyle(StudyGrowthFormat.color(growth))
-        }
-        .padding(11)
-        .frame(
-            width: StudyTreeLayoutSnapshot.nodeSize.width,
-            height: StudyTreeLayoutSnapshot.nodeSize.height
-        )
-        .background {
-            Circle()
-                .fill(Color(.secondarySystemBackground))
-        }
-        .overlay {
-            Circle()
-                .strokeBorder(Color.secondary.opacity(0.22), lineWidth: 2.5)
-        }
-        .overlay {
-            Circle()
-                .trim(from: 0, to: fillFraction)
-                .stroke(
-                    nodeColor,
-                    style: StrokeStyle(lineWidth: 3, lineCap: .round)
-                )
-                .rotationEffect(.degrees(-90))
-                .padding(1.5)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(
-            "\(topic), \(strings.currentAbility) \(StudyGrowthFormat.level(currentLevel)), "
-                + "\(StudyGrowthFormat.delta(growth))"
-        )
-    }
-}
-
-private struct StudyGrowthTreeNodeRow: View {
-    var item: StudyGrowthTreeItem
-    var currentLevel: Double?
-    var growth: Double?
-    var answerCount: Int
-    var measuredTopicCount: Int
-    var totalTopicCount: Int
-    var isRoot: Bool
-    var strings: AppStrings
-
-    private var scoreColor: Color {
-        guard currentLevel != nil else {
-            return .secondary
-        }
-        if let growth, growth < -0.15 {
-            return .orange
-        }
-        return .accentColor
-    }
-
-    var body: some View {
-        HStack(spacing: 10) {
-            StudyGrowthTreeConnector(
-                item: item,
-                isMeasured: currentLevel != nil,
-                needsReview: growth.map { $0 < -0.15 } ?? false
-            )
-            .frame(
-                width: CGFloat(min(item.localDepth, 6) + 1) * 16,
-                height: 70
-            )
-
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 6) {
-                    Text(item.node.topic)
-                        .font(.subheadline.weight(isRoot ? .bold : .semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
-
-                    if isRoot {
-                        Text(strings.comprehensive)
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(Color.accentColor)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(Color.accentColor.opacity(0.11), in: Capsule())
-                    }
-                }
-
-                Text(
-                    "\(strings.growthAnswerCount(answerCount)) · "
-                        + strings.measuredTopics(measuredTopicCount, total: totalTopicCount)
-                )
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            }
-
-            Spacer(minLength: 6)
-
-            VStack(alignment: .trailing, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    Text(StudyGrowthFormat.level(currentLevel))
-                        .font(.system(size: isRoot ? 23 : 19, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                    Text("/10")
-                        .font(.system(size: 9, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.secondary)
-                }
-                .foregroundStyle(scoreColor)
-
-                StudyGrowthDeltaLabel(growth: growth, strings: strings)
-            }
-
-            Image(systemName: "chevron.right")
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(.tertiary)
-        }
-        .padding(.trailing, 14)
-        .frame(minHeight: 70)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(
-            "\(item.node.topic), \(isRoot ? strings.comprehensive : ""), "
-                + "\(strings.currentAbility) \(StudyGrowthFormat.level(currentLevel)), "
-                + "\(StudyGrowthFormat.delta(growth))"
-        )
-    }
-}
-
-private struct StudyGrowthTreeConnector: View {
-    var item: StudyGrowthTreeItem
-    var isMeasured: Bool
-    var needsReview: Bool
-
-    private let maximumVisibleDepth = 6
-    private let columnWidth: CGFloat = 16
-
-    private var visibleDepth: Int {
-        min(item.localDepth, maximumVisibleDepth)
-    }
-
-    private var nodeColor: Color {
-        if !isMeasured {
-            return .secondary.opacity(0.55)
-        }
-        return needsReview ? .orange : .accentColor
-    }
-
-    var body: some View {
-        Canvas { context, size in
-            let middleY = size.height / 2
-            let lineColor = Color.secondary.opacity(0.23)
-
-            for depth in item.continuingAncestorDepths where depth < visibleDepth {
-                let x = CGFloat(min(depth, maximumVisibleDepth)) * columnWidth + columnWidth / 2
-                var path = Path()
-                path.move(to: CGPoint(x: x, y: 0))
-                path.addLine(to: CGPoint(x: x, y: size.height))
-                context.stroke(path, with: .color(lineColor), lineWidth: 1)
-            }
-
-            let nodeX = CGFloat(visibleDepth) * columnWidth + columnWidth / 2
-            if visibleDepth > 0 {
-                let parentX = CGFloat(visibleDepth - 1) * columnWidth + columnWidth / 2
-                var branch = Path()
-                branch.move(to: CGPoint(x: parentX, y: 0))
-                branch.addLine(
-                    to: CGPoint(
-                        x: parentX,
-                        y: item.isLastSibling ? middleY : size.height
-                    )
-                )
-                branch.move(to: CGPoint(x: parentX, y: middleY))
-                branch.addLine(to: CGPoint(x: nodeX, y: middleY))
-                context.stroke(branch, with: .color(lineColor), lineWidth: 1)
-            }
-
-            let nodeSize: CGFloat = item.localDepth == 0 ? 10 : 8
-            context.fill(
-                Path(
-                    ellipseIn: CGRect(
-                        x: nodeX - nodeSize / 2,
-                        y: middleY - nodeSize / 2,
-                        width: nodeSize,
-                        height: nodeSize
-                    )
-                ),
-                with: .color(nodeColor)
-            )
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-private struct StudyGrowthSummaryCard: View {
-    var root: BackendStudyGrowthRoot
-    var strings: AppStrings
-
-    private var trendValues: [Double] {
-        if let trendPoints = root.trendPoints, !trendPoints.isEmpty {
-            return trendPoints
-                .sorted { $0.measuredAt < $1.measuredAt }
-                .map(\.level)
-        }
-        return root.trend
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(root.topic)
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
-
-                    Text(strings.studyGrowthSummary)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer(minLength: 8)
-
-                VStack(alignment: .trailing, spacing: 4) {
-                    Text(StudyGrowthFormat.level(root.currentLevel))
-                        .font(.system(size: 29, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-
-                    StudyGrowthDeltaLabel(growth: root.growth, strings: strings)
-                }
-            }
-
-            StudyGrowthPixelSparkline(
-                values: trendValues,
-                color: StudyGrowthFormat.color(root.growth)
-            )
-                .frame(height: 48)
-
-            HStack(spacing: 8) {
-                StudyGrowthSummaryMetric(
-                    value: "\(root.answerCount)",
-                    label: strings.totalLearningShort
-                )
-                StudyGrowthSummaryMetric(
-                    value: "\(root.totalTopicCount)",
-                    label: strings.totalTopicsShort
-                )
-                StudyGrowthSummaryMetric(
-                    value: "\(root.measuredTopicCount)",
-                    label: strings.measuredTopicsShort
-                )
-            }
-        }
-        .padding(18)
-        .background(Color(.secondarySystemBackground))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(Color.secondary.opacity(0.08), lineWidth: 1)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct StudyGrowthSummaryMetric: View {
-    var value: String
-    var label: String
-
-    var body: some View {
-        VStack(spacing: 3) {
-            Text(value)
-                .font(.subheadline.weight(.bold))
-                .monospacedDigit()
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 10)
-        .background(Color.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 11))
-    }
-}
-
-private struct StudyGrowthMapItem: Identifiable {
-    var node: BackendStudyGrowthNode
-    var localDepth: Int
-    var start: CGFloat
-    var width: CGFloat
-
-    var id: Int { node.studyId }
-}
-
-private struct StudyGrowthHierarchyMapCard: View {
-    var nodes: [BackendStudyGrowthNode]
-    var rootNode: BackendStudyGrowthNode
-    var strings: AppStrings
-
-    @State private var focusedStudyID: Int?
-
-    private let rowHeight: CGFloat = 44
-    private let rowSpacing: CGFloat = 5
-    private let depthRailWidth: CGFloat = 28
-
-    private var nodesByID: [Int: BackendStudyGrowthNode] {
-        Dictionary(uniqueKeysWithValues: nodes.map { ($0.studyId, $0) })
-    }
-
-    private var childrenByID: [Int: [BackendStudyGrowthNode]] {
-        Dictionary(grouping: nodes.filter { $0.parentStudyId != nil }) {
-            $0.parentStudyId ?? -1
-        }
-        .mapValues {
-            $0.sorted {
-                if $0.sortOrder != $1.sortOrder {
-                    return $0.sortOrder < $1.sortOrder
-                }
-                return $0.studyId < $1.studyId
-            }
-        }
-    }
-
-    private var focusNode: BackendStudyGrowthNode {
-        if let focusedStudyID, let node = nodesByID[focusedStudyID] {
-            return node
-        }
-        return rootNode
-    }
-
-    private var parentNode: BackendStudyGrowthNode? {
-        focusNode.parentStudyId.flatMap { nodesByID[$0] }
-    }
-
-    private var mapItems: [StudyGrowthMapItem] {
-        var result: [StudyGrowthMapItem] = []
-        var weightCache: [Int: CGFloat] = [:]
-        let mapChildrenByID = childrenByID
-
-        appendMapItem(
-            focusNode,
-            localDepth: 0,
-            start: 0,
-            width: 1,
-            path: [],
-            childrenByID: mapChildrenByID,
-            result: &result,
-            weightCache: &weightCache
-        )
-        return result
-    }
-
-    private func leafWeight(
-        _ node: BackendStudyGrowthNode,
-        path: Set<Int>,
-        childrenByID: [Int: [BackendStudyGrowthNode]],
-        weightCache: inout [Int: CGFloat]
-    ) -> CGFloat {
-        if let cached = weightCache[node.studyId] {
-            return cached
-        }
-        guard !path.contains(node.studyId) else {
-            return 1
-        }
-        let children = childrenByID[node.studyId] ?? []
-        guard !children.isEmpty else {
-            weightCache[node.studyId] = 1
-            return 1
-        }
-        let nextPath = path.union([node.studyId])
-        var childWeight = CGFloat.zero
-        for child in children {
-            childWeight += leafWeight(
-                child,
-                path: nextPath,
-                childrenByID: childrenByID,
-                weightCache: &weightCache
-            )
-        }
-        let weight = max(childWeight, 1)
-        weightCache[node.studyId] = weight
-        return weight
-    }
-
-    private func appendMapItem(
-        _ node: BackendStudyGrowthNode,
-        localDepth: Int,
-        start: CGFloat,
-        width: CGFloat,
-        path: Set<Int>,
-        childrenByID: [Int: [BackendStudyGrowthNode]],
-        result: inout [StudyGrowthMapItem],
-        weightCache: inout [Int: CGFloat]
-    ) {
-        guard !path.contains(node.studyId) else {
-            return
-        }
-        result.append(
-            StudyGrowthMapItem(
-                node: node,
-                localDepth: localDepth,
-                start: start,
-                width: width
-            )
-        )
-
-        let children = childrenByID[node.studyId] ?? []
-        guard !children.isEmpty else {
-            return
-        }
-        let nextPath = path.union([node.studyId])
-        var totalWeight = CGFloat.zero
-        for child in children {
-            totalWeight += leafWeight(
-                child,
-                path: nextPath,
-                childrenByID: childrenByID,
-                weightCache: &weightCache
-            )
-        }
-        totalWeight = max(totalWeight, 1)
-
-        var nextStart = start
-        for child in children {
-            let childWeight = leafWeight(
-                child,
-                path: nextPath,
-                childrenByID: childrenByID,
-                weightCache: &weightCache
-            )
-            let childWidth = width * childWeight / totalWeight
-            appendMapItem(
-                child,
-                localDepth: localDepth + 1,
-                start: nextStart,
-                width: childWidth,
-                path: nextPath,
-                childrenByID: childrenByID,
-                result: &result,
-                weightCache: &weightCache
-            )
-            nextStart += childWidth
-        }
-    }
-
-    private var visibleDepthCount: Int {
-        (mapItems.map(\.localDepth).max() ?? 0) + 1
-    }
-
-    private var mapHeight: CGFloat {
-        CGFloat(visibleDepthCount) * rowHeight
-            + CGFloat(max(visibleDepthCount - 1, 0)) * rowSpacing
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(strings.studyMap)
-                        .font(.headline)
-                    Text(focusNode.topic)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 8)
-
-                NavigationLink {
-                    StudyGrowthNodeDetailView(node: focusNode, strings: strings)
-                } label: {
-                    Label(strings.details, systemImage: "arrow.up.right")
-                        .font(.caption.weight(.semibold))
-                }
-                .buttonStyle(.borderless)
-            }
-
-            if let parentNode {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.22)) {
-                        focusedStudyID = parentNode.studyId
-                    }
-                } label: {
-                    Label(strings.moveToParentTopic, systemImage: "chevron.left")
-                        .font(.caption.weight(.semibold))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-            }
-
-            GeometryReader { proxy in
-                let mapWidth = max(proxy.size.width - depthRailWidth, 1)
-
-                ZStack(alignment: .topLeading) {
-                    ForEach(0..<visibleDepthCount, id: \.self) { depth in
-                        Text("\(focusNode.depth + depth + 1)")
-                            .font(.caption2.weight(.bold).monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .frame(width: depthRailWidth - 4, height: rowHeight)
-                            .offset(y: CGFloat(depth) * (rowHeight + rowSpacing))
-                            .accessibilityHidden(true)
-                    }
-
-                    ForEach(mapItems) { item in
-                        let itemWidth = max(mapWidth * item.width - 4, 2)
-
-                        Button {
-                            guard focusedStudyID != item.node.studyId else {
-                                return
-                            }
-                            withAnimation(.easeInOut(duration: 0.22)) {
-                                focusedStudyID = item.node.studyId
-                            }
-                        } label: {
-                            StudyGrowthMapNode(
-                                node: item.node,
-                                availableWidth: itemWidth,
-                                strings: strings
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .frame(width: itemWidth, height: rowHeight)
-                        .offset(
-                            x: depthRailWidth + mapWidth * item.start + 2,
-                            y: CGFloat(item.localDepth) * (rowHeight + rowSpacing)
-                        )
-                    }
-                }
-                .id(focusNode.studyId)
-                .transition(.opacity)
-            }
-            .frame(height: mapHeight)
-            .clipped()
-
-            HStack(spacing: 12) {
-                StudyGrowthMapLegend(color: .accentColor, title: strings.ability)
-                StudyGrowthMapLegend(color: .orange, title: strings.needsReview)
-                StudyGrowthMapLegend(color: .secondary.opacity(0.45), title: strings.notMeasured)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(18)
-        .background(Color(.secondarySystemBackground))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(Color.secondary.opacity(0.08), lineWidth: 1)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
-}
-
-private struct StudyGrowthMapNode: View {
-    var node: BackendStudyGrowthNode
-    var availableWidth: CGFloat
-    var strings: AppStrings
-
-    private var levelOpacity: Double {
-        guard let level = node.currentLevel else {
-            return 0.12
-        }
-        return 0.17 + min(max((level - 1) / 9, 0), 1) * 0.46
-    }
-
-    var body: some View {
-        ZStack(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(
-                    node.currentLevel == nil
-                        ? Color.secondary.opacity(0.12)
-                        : Color.accentColor.opacity(levelOpacity)
-                )
-
-            if availableWidth >= 48 {
-                Text(node.topic)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .padding(.horizontal, availableWidth >= 72 ? 10 : 6)
-            }
-
-            if let growth = node.growth, growth < -0.15 {
-                Rectangle()
-                    .fill(Color.orange)
-                    .frame(height: 3)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(Color.primary.opacity(0.05), lineWidth: 1)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            "\(node.topic), \(strings.currentAbility) \(StudyGrowthFormat.level(node.currentLevel)), \(StudyGrowthFormat.delta(node.growth))"
-        )
-        .accessibilityHint(strings.studyMapFocusHint)
-    }
-}
-
-private struct StudyGrowthMapLegend: View {
-    var color: Color
-    var title: String
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Circle()
-                .fill(color)
-                .frame(width: 7, height: 7)
-            Text(title)
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-    }
-}
-
-private struct StudyGrowthAttentionCard: View {
-    var nodes: [BackendStudyGrowthNode]
-    var strings: AppStrings
-
-    var body: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(strings.attentionStudies)
-                    .font(.headline)
-                Text(strings.attentionStudiesDescription)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-
-            Divider()
-                .padding(.leading, 14)
-
-            ForEach(Array(nodes.enumerated()), id: \.element.studyId) { index, node in
-                if index > 0 {
-                    Divider()
-                        .padding(.leading, 42)
-                }
-
-                NavigationLink {
-                    StudyGrowthNodeDetailView(node: node, strings: strings)
-                } label: {
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(node.topic)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                            Text(attentionReason(node))
-                                .font(.caption)
-                                .foregroundStyle(attentionColor(node))
-                        }
-
-                        Spacer(minLength: 8)
-
-                        Text(StudyGrowthFormat.level(node.currentLevel))
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(.primary)
-                            .monospacedDigit()
-
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 62)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .background(
-            Color(.secondarySystemBackground),
-            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(Color.primary.opacity(0.04), lineWidth: 1)
-        }
-    }
-
-    private func attentionReason(_ node: BackendStudyGrowthNode) -> String {
-        if let growth = node.growth, growth < -0.15 {
-            return strings.needsReview
-        }
-        if node.currentLevel == nil {
-            return strings.notMeasured
-        }
-        if node.answerCount < 6 {
-            return strings.needsMoreAnswers(node.answerCount)
-        }
-        return strings.partialMeasurement
-    }
-
-    private func attentionColor(_ node: BackendStudyGrowthNode) -> Color {
-        if let growth = node.growth, growth < -0.15 {
-            return .orange
-        }
-        return .secondary
-    }
-}
-
-private struct StudyGrowthFlatNodeRow: View {
-    var node: BackendStudyGrowthNode
-    var strings: AppStrings
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Color.clear
-                .frame(width: CGFloat(min(node.depth, 5)) * 14)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(node.topic)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-
-                Text("\(strings.growthAnswerCount(node.answerCount)) · \(strings.measuredTopics(node.measuredTopicCount, total: node.totalTopicCount))")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: 8)
-
-            VStack(alignment: .trailing, spacing: 3) {
-                Text(StudyGrowthFormat.level(node.currentLevel))
-                    .font(.subheadline.weight(.bold))
-                    .monospacedDigit()
-                StudyGrowthDeltaLabel(growth: node.growth, strings: strings)
-            }
-
-            Image(systemName: "chevron.right")
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(.tertiary)
-        }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 70)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct StudyGrowthNodeDetailView: View {
-    @EnvironmentObject private var appState: AppState
-    @State private var records: [StudyRecord] = []
-    @State private var totalRecordCount = 0
-    @State private var isLoadingRecords = false
-    @State private var didLoadRecords = false
-    @State private var recordsLoadFailed = false
-    @State private var selectedRecord: StudyRecord?
-
-    var node: BackendStudyGrowthNode
-    var strings: AppStrings
-
-    private static let pageSize = 30
-
-    private var canLoadMoreRecords: Bool {
-        records.count < totalRecordCount
-    }
-
-    var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 12) {
-                    metric(strings.previousAbility, StudyGrowthFormat.level(node.previousLevel))
-                    metric(strings.currentAbility, StudyGrowthFormat.level(node.currentLevel))
-                    metric(strings.growthChange, StudyGrowthFormat.delta(node.growth))
-                }
-
-                StudyGrowthTimelineChart(
-                    points: node.trendPoints ?? [],
-                    fallbackValues: node.trend,
-                    latestAt: node.latestAt,
-                    strings: strings
-                )
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Label(
-                        strings.measuredTopics(node.measuredTopicCount, total: node.totalTopicCount),
-                        systemImage: "point.3.connected.trianglepath.dotted"
-                    )
-                    Label(strings.growthAnswerCount(node.answerCount), systemImage: "checkmark.circle")
-                    if let latestAt = node.latestAt {
-                        Label {
-                            Text(strings.lastMeasuredAt(latestAt))
-                        } icon: {
-                            Image(systemName: "clock")
-                        }
-                    }
-                    if let growth = node.growth, growth < -0.15 {
-                        Label(strings.needsReview, systemImage: "arrow.counterclockwise")
-                            .foregroundStyle(.orange)
-                    }
-                }
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
-                .padding(18)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    Color(.secondarySystemBackground),
-                    in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-                )
-
-                topicRecordsSection
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 16)
-        }
-        .navigationTitle(node.topic)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
-        .questionBrowseRecordPresentation(
-            selectedRecord: $selectedRecord,
-            strings: strings,
-            author: appState.communityProfile
-        )
-        .task(id: node.studyId) {
-            await loadRecords(reset: true)
-        }
-    }
-
-    @ViewBuilder
-    private var topicRecordsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(strings.topicLearningRecords)
-                    .font(.title3.weight(.bold))
-
-                Spacer()
-
-                if didLoadRecords {
-                    Text(strings.topicRecordCount(records.count, total: totalRecordCount))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-            }
-
-            if isLoadingRecords && records.isEmpty {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text(strings.loadingTopicRecords)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, minHeight: 80)
-            } else if recordsLoadFailed && records.isEmpty {
-                ContentUnavailableView {
-                    Label(strings.topicRecordsLoadFailed, systemImage: "arrow.clockwise")
-                } description: {
-                    Text(strings.topicRecordsLoadFailedDescription)
-                } actions: {
-                    Button(strings.retry) {
-                        Task {
-                            await loadRecords(reset: true)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, minHeight: 180)
-            } else if records.isEmpty {
-                ContentUnavailableView(
-                    strings.noTopicRecords,
-                    systemImage: "clock.arrow.circlepath",
-                    description: Text(strings.noTopicRecordsDescription)
-                )
-                .frame(maxWidth: .infinity, minHeight: 180)
-            } else {
-                ForEach(records) { record in
-                    Button {
-                        selectedRecord = record
-                    } label: {
-                        HistoryRow(
-                            record: record,
-                            strings: strings,
-                            isSelected: false
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .onAppear {
-                        loadNextPageIfNeeded(record)
-                    }
-                }
-
-                if isLoadingRecords && canLoadMoreRecords {
-                    ProgressView()
-                        .controlSize(.small)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                } else if recordsLoadFailed {
-                    Button(strings.retry) {
-                        Task {
-                            await loadRecords(reset: false)
-                        }
-                    }
-                    .font(.caption.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                }
-            }
-        }
-    }
-
-    private func metric(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(.system(size: 25, weight: .bold, design: .rounded))
-                .monospacedDigit()
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            Color(.secondarySystemBackground),
-            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-        )
-    }
-
-    private func loadNextPageIfNeeded(_ record: StudyRecord) {
-        guard record.id == records.last?.id,
-              canLoadMoreRecords,
-              !isLoadingRecords else {
-            return
-        }
-        Task {
-            await loadRecords(reset: false)
-        }
-    }
-
-    @MainActor
-    private func loadRecords(reset: Bool) async {
-        guard !isLoadingRecords else {
-            return
-        }
-        if reset {
-            records = []
-            totalRecordCount = 0
-            didLoadRecords = false
-        } else {
-            guard canLoadMoreRecords else {
-                return
-            }
-        }
-
-        isLoadingRecords = true
-        recordsLoadFailed = false
-        defer {
-            isLoadingRecords = false
-            didLoadRecords = true
-        }
-
-        do {
-            let page = try await appState.fetchBackendRecords(
-                studyID: node.studyId,
-                limit: Self.pageSize,
-                offset: reset ? 0 : records.count
-            )
-            var seenIDs = reset ? Set<String>() : Set(records.map(\.id))
-            let newRecords = page.records.filter { seenIDs.insert($0.id).inserted }
-            records = reset ? newRecords : records + newRecords
-            totalRecordCount = max(page.totalCount, records.count)
-        } catch {
-            recordsLoadFailed = true
-        }
-    }
-}
-
-private struct StudyGrowthDeltaLabel: View {
-    var growth: Double?
-    var strings: AppStrings
-
-    var body: some View {
-        Text(growth.map(StudyGrowthFormat.delta) ?? strings.measuringGrowth)
-            .font(.caption2.weight(.bold))
-            .monospacedDigit()
-            .foregroundStyle(StudyGrowthFormat.color(growth))
-            .padding(.horizontal, 7)
-            .padding(.vertical, 4)
-            .background(StudyGrowthFormat.color(growth).opacity(0.10), in: Capsule())
-    }
-}
-
-private struct StudyGrowthTimelineChart: View {
-    struct Point: Identifiable {
-        var index: Int
-        var measuredAt: Date?
-        var level: Double
-
-        var id: Int { index }
-    }
-
-    var points: [BackendStudyGrowthTrendPoint]
-    var fallbackValues: [Double]
-    var latestAt: Date?
-    var strings: AppStrings
-
-    private var displayPoints: [Point] {
-        if !points.isEmpty {
-            return points
-                .sorted { $0.measuredAt < $1.measuredAt }
-                .enumerated()
-                .map { index, point in
-                    Point(index: index, measuredAt: point.measuredAt, level: point.level)
-                }
-        }
-        return fallbackValues.enumerated().map { index, value in
-            Point(
-                index: index,
-                measuredAt: index == fallbackValues.indices.last ? latestAt : nil,
-                level: value
-            )
-        }
-    }
-
-    private var firstMeasuredAt: Date? {
-        displayPoints.compactMap(\.measuredAt).first
-    }
-
-    private var lastMeasuredAt: Date? {
-        displayPoints.compactMap(\.measuredAt).last ?? latestAt
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(strings.abilityTrend)
-                    .font(.headline)
-                Spacer(minLength: 8)
-                if let lastMeasuredAt {
-                    Text(strings.lastMeasuredAt(lastMeasuredAt))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            if displayPoints.count < 2 {
-                ContentUnavailableView(
-                    strings.notEnoughTrendData,
-                    systemImage: "chart.line.uptrend.xyaxis",
-                    description: Text(strings.notEnoughTrendDataDescription)
-                )
-                .frame(maxWidth: .infinity, minHeight: 110)
-            } else {
-                GeometryReader { proxy in
-                    let chartFrame = CGRect(
-                        x: 30,
-                        y: 6,
-                        width: max(proxy.size.width - 38, 1),
-                        height: max(proxy.size.height - 34, 1)
-                    )
-                    let positioned = positionedPoints(in: chartFrame)
-
-                    ZStack(alignment: .topLeading) {
-                        Canvas { context, _ in
-                            var background = Path()
-                            background.addRect(chartFrame)
-                            context.fill(
-                                background,
-                                with: .color(Color.secondary.opacity(0.035))
-                            )
-
-                            var grid = Path()
-                            for row in 0..<PixelChartLayoutPolicy.maximumAbility {
-                                let progress = CGFloat(row)
-                                    / CGFloat(PixelChartLayoutPolicy.maximumAbility - 1)
-                                let y = chartFrame.maxY - chartFrame.height * progress
-                                grid.move(to: CGPoint(x: chartFrame.minX, y: y))
-                                grid.addLine(to: CGPoint(x: chartFrame.maxX, y: y))
-                            }
-                            let columnCount = min(max(positioned.count, 2), 6)
-                            for column in 0..<columnCount {
-                                let progress = CGFloat(column) / CGFloat(max(columnCount - 1, 1))
-                                let x = chartFrame.minX + chartFrame.width * progress
-                                grid.move(to: CGPoint(x: x, y: chartFrame.minY))
-                                grid.addLine(to: CGPoint(x: x, y: chartFrame.maxY))
-                            }
-                            context.stroke(
-                                grid,
-                                with: .color(Color.secondary.opacity(0.12)),
-                                lineWidth: 0.5
-                            )
-
-                            context.stroke(
-                                background,
-                                with: .color(Color.secondary.opacity(0.22)),
-                                lineWidth: 1
-                            )
-
-                            let staircase = PixelChartLayoutPolicy.staircasePoints(positioned)
-                            if let first = staircase.first {
-                                var line = Path()
-                                line.move(to: first)
-                                staircase.dropFirst().forEach { line.addLine(to: $0) }
-                                context.stroke(
-                                    line,
-                                    with: .color(Color.accentColor),
-                                    style: StrokeStyle(
-                                        lineWidth: 3,
-                                        lineCap: .butt,
-                                        lineJoin: .miter
-                                    )
-                                )
-                            }
-
-                            for point in positioned {
-                                var marker = Path()
-                                marker.addRect(
-                                    CGRect(
-                                        x: point.x - 3,
-                                        y: point.y - 3,
-                                        width: 6,
-                                        height: 6
-                                    )
-                                )
-                                context.fill(marker, with: .color(Color.accentColor))
-                            }
-                        }
-
-                        Text("10")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .position(x: 12, y: chartFrame.minY + 4)
-                        Text("1")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .position(x: 12, y: chartFrame.maxY - 4)
-
-                        if let firstMeasuredAt {
-                            Text(Self.axisDateFormatter.string(from: firstMeasuredAt))
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .position(x: chartFrame.minX + 28, y: chartFrame.maxY + 19)
-                        }
-                        if let lastMeasuredAt {
-                            Text(Self.axisDateFormatter.string(from: lastMeasuredAt))
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .position(x: chartFrame.maxX - 28, y: chartFrame.maxY + 19)
-                        }
-                    }
-                }
-                .frame(height: 146)
-            }
-        }
-        .padding(16)
-        .background(
-            Color(.secondarySystemBackground),
-            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-        )
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(strings.abilityTrend)
-        .accessibilityValue(accessibilityValue)
-    }
-
-    private func positionedPoints(in frame: CGRect) -> [CGPoint] {
-        let dated = displayPoints.compactMap(\.measuredAt)
-        let firstDate = dated.first
-        let lastDate = dated.last
-        let duration = firstDate.flatMap { start in
-            lastDate.map { max($0.timeIntervalSince(start), 1) }
-        }
-
-        return displayPoints.enumerated().map { index, point in
-            let xProgress: Double
-            if let measuredAt = point.measuredAt,
-               let firstDate,
-               let duration {
-                xProgress = measuredAt.timeIntervalSince(firstDate) / duration
-            } else {
-                xProgress = Double(index) / Double(max(displayPoints.count - 1, 1))
-            }
-            let levelProgress = PixelChartLayoutPolicy.normalizedAbility(point.level)
-            return CGPoint(
-                x: frame.minX + frame.width * CGFloat(min(max(xProgress, 0), 1)),
-                y: frame.maxY - frame.height * levelProgress
-            )
-        }
-    }
-
-    private var accessibilityValue: String {
-        guard displayPoints.count >= 2,
-              let first = displayPoints.first,
-              let last = displayPoints.last else {
-            return strings.notEnoughTrendDataDescription
-        }
-
-        var parts = [
-            "\(strings.previousAbility) \(StudyGrowthFormat.level(first.level))",
-            "\(strings.currentAbility) \(StudyGrowthFormat.level(last.level))"
-        ]
-        if let lastMeasuredAt {
-            parts.append(strings.lastMeasuredAt(lastMeasuredAt))
-        }
-        return parts.joined(separator: ", ")
-    }
-
-    private static let axisDateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate("M/d HH:mm")
-        return formatter
-    }()
-}
-
-private enum StudyGrowthFormat {
-    static func level(_ value: Double?) -> String {
-        guard let value else {
-            return "–"
-        }
-        return value.formatted(.number.precision(.fractionLength(1)))
-    }
-
-    static func delta(_ value: Double?) -> String {
-        guard let value else {
-            return "–"
-        }
-        let formatted = abs(value).formatted(.number.precision(.fractionLength(1)))
-        if value > 0.05 {
-            return "+\(formatted)"
-        }
-        if value < -0.05 {
-            return "-\(formatted)"
-        }
-        return "0.0"
-    }
-
-    static func color(_ value: Double?) -> Color {
-        guard let value else {
-            return .secondary
-        }
-        if value > 0.05 {
-            return .accentColor
-        }
-        if value < -0.15 {
-            return .orange
-        }
-        return .secondary
     }
 }
 
@@ -3992,7 +1434,7 @@ enum LegacyStudyGrowthProjection {
                     answered.compactMap(\.gradingResult?.score).map(Double.init)
                 ).map { $0 / 100 },
                 challenge: average(
-                    answered.map { Double($0.difficulty.level) }
+                    answered.compactMap { $0.difficulty.map { Double($0.level) } }
                 ).map { $0 / 10 },
                 completion: generated.isEmpty
                     ? nil
@@ -4111,7 +1553,7 @@ enum LegacyStudyGrowthProjection {
                 let score = min(max(record.gradingResult?.score ?? 0, 0), 100)
                 return min(
                     max(
-                        Double(record.difficulty.level) + (Double(score) - 50) / 30,
+                        Double(record.difficulty?.level ?? 5) + (Double(score) - 50) / 30,
                         1
                     ),
                     10
@@ -4123,6 +1565,7 @@ enum LegacyStudyGrowthProjection {
 
 private struct TopicBrowserSection: View {
     var stats: [TopicStat]
+    var bounds: (startAt: Date?, endAt: Date?)
     var currentPage: Int
     var pageCount: Int
     var strings: AppStrings
@@ -4139,9 +1582,25 @@ private struct TopicBrowserSection: View {
                 )
                 .frame(maxWidth: .infinity, minHeight: 180)
             } else {
-                VStack(spacing: 12) {
+                VStack(spacing: 0) {
+                    let showsScores = stats.contains { $0.scoredAverage != nil }
+                    StatsTopicTableHeader(strings: strings, showsScores: showsScores)
                     ForEach(stats) { stat in
-                        TopicStatRow(stat: stat, strings: strings)
+                        NavigationLink {
+                            ScrollView {
+                                SelectedTopicSection(stat: stat, records: stat.records.filter { record in
+                                    let date = record.answeredAt ?? record.question.createdAt
+                                    return date >= (bounds.startAt ?? .distantPast) && date < (bounds.endAt ?? .distantFuture)
+                                }, strings: strings)
+                                    .padding()
+                            }
+                            .navigationTitle(stat.topic)
+                        } label: {
+                            StatsTopicSummaryRow(topic: stat.topic, count: stat.count, level: stat.scoredLevel,
+                                                 average: stat.scoredAverage, showsScores: showsScores, strings: strings)
+                        }
+                        .buttonStyle(.plain)
+                        Divider()
                     }
                 }
             }
@@ -4177,83 +1636,91 @@ private struct TopicBrowserSection: View {
     }
 }
 
-private struct TopicStatRow: View {
-    var stat: TopicStat
-    var strings: AppStrings
+private struct TopicStatColumns: View {
+    var topic: String
+    var answers: String
+    var level: String?
+    var average: String?
+    var showsScores: Bool
+    var showsChevron: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(stat.topic)
-                        .font(.title3.weight(.semibold))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-
-                    HStack(spacing: 8) {
-                        Text("\(strings.level) \(stat.levelRange.compactRangeText)")
-                        Text("·")
-                        Text("\(strings.averageScoreShort) \(stat.average)")
-                        Text("·")
-                        Text(stat.latestDate, formatter: Self.dateFormatter)
-                    }
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                }
-
-                Spacer(minLength: 8)
-
-                VStack(alignment: .trailing, spacing: 0) {
-                    Text("\(stat.count)")
-                        .font(.system(size: 26, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                    Text(strings.responsesShort)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+        HStack(spacing: 8) {
+            Text(topic).frame(maxWidth: .infinity, alignment: .leading)
+            Text(answers).frame(width: 48, alignment: .trailing)
+            if showsScores {
+                Text(level ?? "").frame(width: 40, alignment: .trailing)
+                Text(average ?? "").frame(width: 65, alignment: .trailing)
             }
-
-            CompactLevelRangeBar(range: stat.levelRange)
+            if showsChevron {
+                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
         }
-        .padding(18)
-        .background(Color(.secondarySystemBackground))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(Color.secondary.opacity(0.08), lineWidth: 1)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .monospacedDigit()
     }
-
-    private static let dateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "M/d"
-        return formatter
-    }()
 }
 
-private struct CompactLevelRangeBar: View {
-    var range: TopicLevelRange
+struct StatsTopicTableHeader: View {
+    let strings: AppStrings
+    var showsScores = true
+    var showsChevron = true
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .leading) {
-                HStack(spacing: 2) {
-                    ForEach(Difficulty.allCases) { difficulty in
-                        Capsule()
-                            .fill(difficulty == range.level ? Color.green.opacity(0.20) : Color.secondary.opacity(0.14))
+        if !typeSize.isAccessibilitySize {
+            HStack(spacing: 8) {
+                TopicStatColumns(topic: strings.topic, answers: strings.statsAnswerCount,
+                                 level: strings.level, average: strings.statsAverageScore,
+                                 showsScores: showsScores, showsChevron: false)
+                if showsChevron { Image(systemName: "chevron.right").font(.caption2).hidden() }
+            }
+            .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            .padding(.bottom, 6)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+struct StatsTopicSummaryRow: View {
+    var topic: String
+    var count: Int
+    var level: Int?
+    var average: Int?
+    var showsScores = true
+    var showsChevron = true
+    var strings: AppStrings
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let levelText = level.map(String.init)
+        let scoreText = average.map(String.init)
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(topic).font(.headline)
+                    LabeledContent(strings.statsAnswerCount, value: String(count))
+                    if let levelText, let scoreText {
+                        LabeledContent(strings.level, value: levelText)
+                        LabeledContent(strings.statsAverageScore, value: scoreText)
                     }
                 }
-
-                Capsule()
-                    .fill(Color.green.opacity(0.82))
-                    .frame(width: max(4, proxy.size.width * (range.upperBound - range.lowerBound)))
-                    .offset(x: proxy.size.width * range.lowerBound)
+            } else {
+                TopicStatColumns(topic: topic, answers: String(count), level: levelText,
+                                 average: scoreText, showsScores: showsScores, showsChevron: showsChevron)
+                    .font(.subheadline.weight(.medium))
             }
         }
-        .frame(height: 10)
+        .padding(.vertical, 12)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(topic)
+        .accessibilityValue([
+            strings.growthAnswerCount(count),
+            levelText.map { "\(strings.level) \($0)" },
+            scoreText.map { "\(strings.statsAverageScore) \($0)" }
+        ].compactMap { $0 }.joined(separator: ", "))
     }
 }
 
@@ -4263,36 +1730,40 @@ private struct SelectedTopicSection: View {
     var strings: AppStrings
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(stat.topic)
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-
-                Spacer()
-
-                Text(strings.topicTrend)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+        LazyVStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                StatisticMetric(title: strings.statsAnswerCount, value: String(stat.count))
+                if let level = stat.scoredLevel, let average = stat.scoredAverage {
+                    StatisticMetric(title: strings.level, value: String(level))
+                    StatisticMetric(title: strings.statsAverageScore, value: String(average))
+                }
             }
-
-            LevelRangeSummary(stat: stat, strings: strings)
+            let scored = records.filter { !$0.isFollowUp && !$0.isCustomQuestion && $0.gradingResult != nil }
+            if scored.count > 1 {
+                Text(strings.topicTrend).font(.headline)
+                TopicLevelTrendChart(records: scored, strings: strings)
+                    .frame(height: 150)
+            }
 
             if stat.topicAliases.count > 1 {
-                Text(strings.groupedTopics(stat.topicAliases.joined(separator: " · ")))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                Text(strings.groupedTopics(stat.topicAliases.joined(separator: ", ")))
+                    .font(.caption).foregroundStyle(.secondary)
             }
 
-            LevelRangeBar(range: stat.levelRange, strings: strings)
-
-            TopicLevelTrendChart(records: records, strings: strings)
-                .frame(height: 150)
+            if !records.isEmpty {
+                Text(strings.recentLearningRecords).font(.headline)
+                ForEach(records.sorted { ($0.answeredAt ?? $0.question.createdAt) > ($1.answeredAt ?? $1.question.createdAt) }) { record in
+                    NavigationLink {
+                        StudyRecordDetailView(record: record)
+                            .padding(.horizontal, 16)
+                            .navigationTitle(strings.recordDetail)
+                    } label: {
+                        HistoryRow(record: record, strings: strings)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
         }
     }
 }
@@ -4341,11 +1812,11 @@ private struct TopicLevelTrendChart: View {
                         path.addLine(to: point)
                     }
                 }
-                .stroke(Color.accentColor.opacity(0.78), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                .stroke(Color.primary.opacity(0.78), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
 
                 ForEach(Array(chartPoints.enumerated()), id: \.offset) { _, point in
                     Circle()
-                        .fill(Color.accentColor)
+                        .fill(Color.primary)
                         .frame(width: 5, height: 5)
                         .position(point)
                 }
@@ -4429,79 +1900,6 @@ private struct LevelTrendPoint {
     var progress: Double
 }
 
-private struct LevelRangeSummary: View {
-    var stat: TopicStat
-    var strings: AppStrings
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(strings.currentTopicLevel(stat.levelRange.level.displayName(language: strings.language)))
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-
-            Text(
-                strings.topicLevelRange(
-                    stat.levelRange.startDifficulty.displayName(language: strings.language),
-                    stat.levelRange.endDifficulty.displayName(language: strings.language),
-                    average: stat.levelRange.average,
-                    count: stat.levelRange.sampleCount
-                )
-            )
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .truncationMode(.tail)
-        }
-    }
-}
-
-private struct LevelRangeBar: View {
-    var range: TopicLevelRange
-    var strings: AppStrings
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    HStack(spacing: 2) {
-                        ForEach(Difficulty.allCases) { difficulty in
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(difficulty == range.level ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.12))
-                        }
-                    }
-
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(Color.accentColor.opacity(0.72))
-                        .frame(width: max(4, proxy.size.width * (range.upperBound - range.lowerBound)))
-                        .offset(x: proxy.size.width * range.lowerBound)
-                }
-            }
-            .frame(height: 10)
-
-            HStack(spacing: 2) {
-                ForEach(Difficulty.allCases) { difficulty in
-                    Text(difficulty.shortDisplayName(language: strings.language))
-                        .font(.system(size: 8, weight: difficulty == range.level ? .semibold : .regular))
-                        .foregroundStyle(difficulty == range.level ? .primary : .secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .frame(maxWidth: .infinity)
-                }
-            }
-        }
-        .accessibilityLabel(
-            strings.topicLevelRange(
-                range.startDifficulty.displayName(language: strings.language),
-                range.endDifficulty.displayName(language: strings.language),
-                average: range.average,
-                count: range.sampleCount
-            )
-        )
-    }
-}
-
 private struct ScoreDistributionSection: View {
     var records: [StudyRecord]
     var strings: AppStrings
@@ -4562,16 +1960,6 @@ private struct ScoreDistributionSection: View {
     }
 }
 
-private extension Difficulty {
-    var levelIndex: Int {
-        level - 1
-    }
-
-    func shortDisplayName(language: AppLanguage) -> String {
-        "\(level)"
-    }
-}
-
 private struct ScoreBucket: Identifiable {
     var title: String
     var count: Int
@@ -4597,21 +1985,25 @@ private struct ScoreRecordRow: View {
                     Text(Self.statsDate(for: record), formatter: Self.dateFormatter)
                     Text("·")
                     Text(record.topic.isEmpty ? strings.studyFallback : record.topic)
-                    Text("·")
-                    Text(record.difficulty.displayName(language: strings.language))
+                    if let difficulty = record.difficulty {
+                        Text("·")
+                        Text(difficulty.displayName(language: strings.language))
+                    }
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
 
-                Text(MarkdownContent.plainText(record.question.question))
+                Text(MarkdownContent.previewText(record.question.question))
                     .lineLimit(1)
             }
 
             Spacer(minLength: 8)
 
-            Text(record.isCustomQuestion ? strings.customQuestionTag : record.displayScore.map(String.init) ?? "—")
-                .font(.headline)
+            if !record.isCustomQuestion, let score = record.displayScore {
+                Text("\(score)")
+                    .font(.headline)
+            }
         }
         .contentShape(Rectangle())
         .padding(9)

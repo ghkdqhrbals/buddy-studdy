@@ -7,6 +7,8 @@ struct HistoryView: View {
     @EnvironmentObject private var appState: AppState
     @State private var selectedRecordID: String?
     @State private var searchText = ""
+    @State private var editingRecord: StudyRecord?
+    @State private var showsCustomComposer = false
     @State private var showsRecordSettings = false
     @State private var isRefreshing = false
     @State private var isSearchVisible = false
@@ -17,7 +19,7 @@ struct HistoryView: View {
 
     private var orderedRecords: [StudyRecord] {
         recordsSource
-            .filter(\.isCompletedRecord)
+            .filter(\.isSubmittedRecord)
             .sorted { sortDate(for: $0) > sortDate(for: $1) }
     }
 
@@ -42,7 +44,7 @@ struct HistoryView: View {
             record.question.question.lowercased().contains(query) ||
                 record.topic.lowercased().contains(query) ||
                 (record.answer ?? "").lowercased().contains(query) ||
-                record.difficulty.displayName(language: appState.settings.appLanguage).lowercased().contains(query)
+                (record.difficulty?.displayName(language: appState.settings.appLanguage).lowercased().contains(query) == true)
         }
     }
 
@@ -125,9 +127,12 @@ struct HistoryView: View {
         let displayedVisibleRecords = visibleRecords
 
         VStack(spacing: 0) {
-            MobileRootLargeTitle(strings.tabRecords)
-                .padding(.top, 6)
-                .padding(.bottom, 8)
+            HStack {
+                MobileRootLargeTitle(strings.tabRecords)
+                CustomRecordAddButton(strings: strings) { showsCustomComposer = true }
+            }
+            .padding(.top, 6)
+            .padding(.bottom, 8)
 
             ScrollView {
                 LazyVStack(spacing: 12) {
@@ -187,16 +192,15 @@ struct HistoryView: View {
 
                         Group {
                             ForEach(displayedVisibleRecords) { record in
-                                HistoryRow(
-                                    record: record,
-                                    strings: strings,
-                                    isSelected: selectedRecordID == record.id
-                                )
-                                .contentShape(Rectangle())
-                                .onTapGesture {
+                                Button {
                                     selectedRecordID = record.id
+                                } label: {
+                                    HistoryRow(record: record, strings: strings)
+                                        .contentShape(Rectangle())
                                 }
+                                .buttonStyle(.plain)
                                 .contextMenu {
+                                    editAction(for: record)
                                     if appState.isCommunitySessionActive, record.isPublic || record.canPublish {
                                         Button {
                                             appState.updateStudyRecordPublicity(record, isPublic: !record.isPublic)
@@ -255,6 +259,7 @@ struct HistoryView: View {
             .searchSafeRefreshControlOffset()
         }
         .frame(maxHeight: .infinity, alignment: .top)
+        .tint(.primary)
         .navigationTitle("")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -331,6 +336,14 @@ struct HistoryView: View {
             recordSearchDebounceTask = nil
             searchFocusTask?.cancel()
             searchFocusTask = nil
+        }
+        .sheet(item: $editingRecord) { record in
+            CustomQuestionComposer(mode: .edit(record))
+        }
+        .sheet(isPresented: $showsCustomComposer) {
+            CustomRecordDestinationSheet { record in
+                selectedRecordID = record.id
+            }
         }
         .sheet(isPresented: $showsRecordSettings) {
             RecordSettingsSheet()
@@ -569,6 +582,17 @@ struct HistoryView: View {
         }
     }
 
+    @ViewBuilder
+    private func editAction(for record: StudyRecord) -> some View {
+        if record.isCustomQuestion && appState.isCommunitySessionActive {
+            Button {
+                editingRecord = record
+            } label: {
+                Label(appState.strings.editCustomQuestion, systemImage: "pencil")
+            }
+        }
+    }
+
     private func record(for recordID: String) -> StudyRecord? {
         appState.studyRecords.first { $0.id == recordID } ??
             orderedRecords.first { $0.id == recordID }
@@ -685,9 +709,9 @@ private struct RecordSettingsSheet: View {
 }
 
 struct HistoryRow: View {
+    @Environment(\.displayScale) private var displayScale
     var record: StudyRecord
     var strings: AppStrings
-    var isSelected: Bool
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -705,12 +729,15 @@ struct HistoryRow: View {
                         Text(record.topic.isEmpty ? strings.studyFallback : record.topic)
                             .lineLimit(1)
 
-                        Text("·")
-
-                        Text(record.difficulty.displayName(language: strings.language))
-                            .lineLimit(1)
-
-                        Text("·")
+                        if record.isCustomQuestion {
+                            Spacer(minLength: 8)
+                        } else {
+                            Text("·")
+                            if let difficulty = record.difficulty {
+                                Text(difficulty.displayName(language: strings.language)).lineLimit(1)
+                                Text("·")
+                            }
+                        }
 
                         StudyTimeDisplayText(
                             timeDisplay: record.timeDisplay,
@@ -725,14 +752,10 @@ struct HistoryRow: View {
 
                     Spacer(minLength: 8)
 
-                    if record.isCustomQuestion {
-                        Text(strings.customQuestionTag)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                    } else if let score = record.displayScore {
+                    if let score = record.displayScore {
                         Text("\(score)/100")
                             .font(.title3.weight(.bold))
-                            .foregroundStyle(scoreColor(score))
+                            .monospacedDigit()
                             .lineLimit(1)
                     } else if record.isPendingQuestion {
                         Text(strings.ungraded)
@@ -742,7 +765,7 @@ struct HistoryRow: View {
                     }
                 }
 
-                Text(MarkdownContent.plainText(record.question.question))
+                Text(MarkdownContent.previewText(record.question.question))
                     .font(.body.weight(.medium))
                     .lineLimit(2)
 
@@ -759,29 +782,14 @@ struct HistoryRow: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.tertiary)
         }
-        .padding(16)
+        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            isSelected ? Color.green.opacity(0.10) : Color(.secondarySystemBackground)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(isSelected ? Color.green.opacity(0.34) : Color.primary.opacity(0.04), lineWidth: 1)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(.separator).frame(height: 1 / displayScale)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .textSelection(.disabled)
     }
 
-    private func scoreColor(_ score: Int) -> Color {
-        switch score {
-        case 70...100:
-            .green
-        case 40..<70:
-            .orange
-        default:
-            .red
-        }
-    }
 
 }
 
@@ -813,21 +821,22 @@ private struct HistoryWeeklySummaryCard: View {
                     suffix: strings.language == .korean ? "회" : ""
                 )
 
-                Divider()
-                    .frame(height: 52)
-
-                HistoryWeeklyMetric(
-                    title: strings.guestAverageScore,
-                    value: averageScore.map { String($0) } ?? "—",
-                    suffix: averageScore != nil && strings.language == .korean ? "점" : ""
-                )
+                if let averageScore {
+                    Divider()
+                        .frame(height: 52)
+                    HistoryWeeklyMetric(
+                        title: strings.guestAverageScore,
+                        value: String(averageScore),
+                        suffix: strings.language == .korean ? "점" : ""
+                    )
+                }
             }
 
             HStack(alignment: .bottom, spacing: 12) {
                 ForEach(Array(dailyCounts.enumerated()), id: \.offset) { index, count in
                     VStack(spacing: 8) {
                         Capsule()
-                            .fill(count > 0 ? Color.green.opacity(0.82) : Color.secondary.opacity(0.13))
+                            .fill(count > 0 ? Color.primary : Color.secondary.opacity(0.13))
                             .frame(height: barHeight(for: count))
 
                         Text(weekdayLabel(at: index))

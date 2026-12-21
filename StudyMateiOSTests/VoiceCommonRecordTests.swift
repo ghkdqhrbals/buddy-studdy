@@ -113,7 +113,8 @@ final class VoiceCommonRecordTests: XCTestCase {
         XCTAssertFalse(voice.isPendingStudyQuestion)
         XCTAssertFalse(StudyFollowUpPolicy.canRequest(after: voice, thread: [voice]))
         XCTAssertEqual(StudyRecordScorePolicy.average(records: [voice, custom, followUp]), voice.displayScore)
-        XCTAssertFalse(custom.canPublish)
+        XCTAssertTrue(custom.canPublish)
+        XCTAssertNil(custom.displayScore)
         XCTAssertFalse(followUp.canPublish)
         XCTAssertTrue(RecordsStateStore(records: [voice, custom, followUp]).pendingRecords.isEmpty)
     }
@@ -562,7 +563,7 @@ final class VoiceCommonRecordTests: XCTestCase {
         XCTAssertFalse(pending.isPendingQuestion)
         XCTAssertTrue(state.pendingRecordsIncludingCurrent(
             currentQuestion: pending.question, gradingResult: nil, fallbackTopic: pending.topic,
-            fallbackDifficulty: pending.difficulty, matches: { _, _ in true }
+            fallbackDifficulty: try XCTUnwrap(pending.difficulty), matches: { _, _ in true }
         ).isEmpty)
         await app.gradeRecord(pending, answer: "Synthetic local draft")
         app.updateStudyRecordPublicity(pending, isPublic: true)

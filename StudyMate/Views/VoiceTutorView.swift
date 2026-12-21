@@ -2830,7 +2830,8 @@ struct VoiceTutorCallScreen: View {
     private var orbAccessibilityValue: String {
         var parts = [displayTopic, orbStatusText]
         if let result = visibleGradingResult { parts.append(strings.voiceTutorLessonScore(result.score)) }
-        if visibleGradingResult != nil, orbStatusText != strings.voiceTutorAnswerGraded {
+        let awaitingResult = presentation.lessonPhase == .graded && orbStatusText == strings.voiceTutorGradingResultLoading
+        if visibleGradingResult != nil || awaitingResult, orbStatusText != strings.voiceTutorAnswerGraded {
             parts.append(strings.voiceTutorAnswerGraded)
         }
         if let discoveryPrompt,

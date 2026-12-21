@@ -1,3 +1,5 @@
+import SwiftUI
+import UIKit
 import XCTest
 #if os(iOS)
 import Combine
@@ -1855,6 +1857,46 @@ final class HomeSearchUsabilityTests: XCTestCase {
 }
 
 final class PageAccessPolicyTests: XCTestCase {
+    @MainActor
+    func testConsentMarksAndQuestionPreparationContrastInBothAppearances() throws {
+        let strings = AppStrings(language: .korean)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        for scheme in [ColorScheme.light, .dark] {
+            let sample = VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    TermsSelectionMark(isChecked: true)
+                    Text(strings.termsOfService)
+                    TermsSelectionMark(isChecked: false)
+                    Text(strings.marketingNotifications)
+                }
+                QuestionPreparationCard(title: strings.fetchingQuestion, detail: strings.fetchingQuestionDescription)
+                QuestionPreparationCard(title: strings.fetchingQuestion)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(scheme == .light ? Color.white : .black)
+            .environment(\.colorScheme, scheme)
+
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 360, height: 320)
+            window.overrideUserInterfaceStyle = scheme == .light ? .light : .dark
+            let host = UIHostingController(rootView: sample)
+            host.safeAreaRegions = []
+            window.rootViewController = host
+            window.isHidden = false
+            defer { window.isHidden = true }
+            host.view.layoutIfNeeded()
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
+            }
+            let attachment = XCTAttachment(image: image)
+            attachment.name = scheme == .light ? "consent-and-preparation-light" : "consent-and-preparation-dark"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+    }
+
+
     @MainActor
     func testNotificationStudyListRouteUsesExistingHomeMyStudiesScreen() {
         let suiteName = "StudyMateiOSTests-\(UUID().uuidString)"

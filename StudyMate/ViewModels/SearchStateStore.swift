@@ -89,6 +89,11 @@ struct SearchStateStore {
         recordPageRequestID = nil
     }
 
+    mutating func updateRecordResult(_ record: StudyRecord) {
+        guard let index = recordResults?.firstIndex(where: { $0.id == record.id }) else { return }
+        recordResults?[index] = record
+    }
+
     mutating func failRecordPage(query: String, reset: Bool, requestID: UUID) {
         guard recordQuery == query, recordPageRequestID == requestID else { return }
         failedRecordPageReset = reset

@@ -8,6 +8,11 @@ struct RemoteRecordsRepository: RecordsRepository {
         self.backendClient = backendClient
     }
 
+    func updateCustomQuestion(registration: RemotePushRegistration, recordID: String, draft: CustomQuestionDraft) async throws -> StudyRecord {
+        try await backendClient.updateCustomQuestion(registration: registration, recordID: recordID, draft: draft)
+    }
+
+
     #if os(iOS)
     func fetchStudyLearningRecords(
         registration: RemotePushRegistration, studyID: Int, scope: StudyLearningRecordScope,

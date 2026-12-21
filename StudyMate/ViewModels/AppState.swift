@@ -543,7 +543,7 @@ final class AppState: ObservableObject {
     }
 
     var recordTotalCount: Int {
-        max(recordsState.totalCount, studyRecords.filter(\.isCompletedRecord).count)
+        max(recordsState.totalCount, studyRecords.filter(\.isSubmittedRecord).count)
     }
 
     var isLoadingRecordPage: Bool {
@@ -2482,7 +2482,7 @@ final class AppState: ObservableObject {
                 avatarColorSeed: "avatar-color-pink"
             ),
         ]
-        let publicQuestions = (0..<6).map { index -> CommunityQuestion in
+        var publicQuestions = (0..<6).map { index -> CommunityQuestion in
             let item = index % questionTexts.count
             return CommunityQuestion(
                 id: "screenshot-community-\(index)",
@@ -2507,6 +2507,24 @@ final class AppState: ObservableObject {
                     generatedAt: now
                 )
             )
+        }
+        if fixture == "custom-feed" {
+            let samples = [
+                ("Redis", "Redis에서 TTL을 설정한 키는 시간이 지나면 어떻게 삭제되나요?",
+                 "만료된 키를 읽으면 Redis는 그 키를 없는 것으로 처리합니다. 접근이 없는 키도 주기적으로 일부를 검사해 정리하므로, 만료 시각과 메모리가 실제로 해제되는 시각은 다를 수 있습니다."),
+                ("Spring", "Spring에서 필수 의존성을 생성자로 받으면 어떤 점이 좋은가요?",
+                 "생성자를 호출할 때 필요한 객체를 모두 전달해야 하므로 필수 의존성이 분명해집니다. 테스트에서도 컨테이너를 띄우지 않고 대역 객체를 넘겨 동작을 확인할 수 있습니다."),
+                ("이벤트 기반 아키텍처", "이벤트 소비자는 왜 같은 메시지를 두 번 받아도 괜찮아야 하나요?",
+                 "처리를 마친 뒤 수신 확인을 보내기 전에 소비자가 종료되면 같은 메시지가 다시 전달될 수 있습니다. 예를 들어 지급 이력에 이벤트 ID를 고유 키로 저장하면 포인트를 두 번 지급하는 일을 막을 수 있습니다."),
+            ]
+            publicQuestions = samples.enumerated().map { index, sample in
+                let date = now.addingTimeInterval(TimeInterval(-60 * (index + 1)))
+                return CommunityQuestion(
+                    id: "preview-custom-\(index)", question: sample.1, answer: sample.2,
+                    gradingResult: nil, topic: sample.0, difficultyLevel: 1, status: "GRADED",
+                    source: "custom_question", createdAt: date, answeredAt: date, author: authors[0]
+                )
+            }
         }
         screenshotPublicQuestions = publicQuestions
         communityFeedState.applyPage(
@@ -2562,9 +2580,9 @@ final class AppState: ObservableObject {
         let statsRequestID = nextStatsState.beginRequest()
         nextStatsState.applyStats(
             BackendStats(
-                totalResponses: 126,
-                totalTopics: 11,
-                topics: topicStats,
+                totalResponses: topicStats.reduce(0) { $0 + $1.count },
+                totalTopics: topicStats.count,
+                topics: topicStats.sorted { $0.count > $1.count },
                 limit: 8,
                 offset: 0,
                 generatedAt: now
@@ -3358,6 +3376,11 @@ final class AppState: ObservableObject {
         visibleDataRefreshTask = task
         await task.value
         visibleDataRefreshTask = nil
+    }
+
+    func loadCustomRecordDestinationsIfNeeded() async {
+        guard backendStudyRooms.isEmpty, backendStudyLoadState != .loading else { return }
+        await refreshBackendStudyIfPossible(updateVisibleQuestion: false)
     }
 
     func refreshBackendRecords() async {
@@ -5251,7 +5274,7 @@ final class AppState: ObservableObject {
         let localGradingResult = gradingResult
 
         let existingRecords = append
-            ? studyRecords.filter(\.isCompletedRecord)
+            ? studyRecords.filter(\.isSubmittedRecord)
             : []
         let pageRecords = recordsPage.records.reduce(existingRecords) { records, record in
             mergeBackendRecord(record, into: records)
@@ -6418,7 +6441,8 @@ final class AppState: ObservableObject {
         avatarColorSeed: String? = nil,
         avatarMode: String? = nil,
         avatarConfig: [String: String]? = nil,
-        allowPublicQuestions: Bool? = nil
+        allowPublicQuestions: Bool? = nil,
+        customQuestionsPublicByDefault: Bool? = nil
     ) async -> Bool {
         logAuthTrace(
             "community_profile_update_requested",
@@ -6447,7 +6471,8 @@ final class AppState: ObservableObject {
             avatarColorSeed: avatarColorSeed,
             avatarMode: avatarMode,
             avatarConfig: avatarConfig,
-            allowPublicQuestions: allowPublicQuestions
+            allowPublicQuestions: allowPublicQuestions,
+            customQuestionsPublicByDefault: customQuestionsPublicByDefault
         )
         isUpdatingCommunityProfile = true
         var didSucceed = false
@@ -6462,7 +6487,8 @@ final class AppState: ObservableObject {
                     avatarColorSeed: avatarColorSeed,
                     avatarMode: avatarMode,
                     avatarConfig: avatarConfig,
-                    allowPublicQuestions: allowPublicQuestions
+                    allowPublicQuestions: allowPublicQuestions,
+                    customQuestionsPublicByDefault: customQuestionsPublicByDefault
                 )
             },
             onSuccess: { profile in
@@ -6472,7 +6498,8 @@ final class AppState: ObservableObject {
                 let colorMatches = avatarColorSeed == nil || profile.avatarColorSeed == avatarColorSeed
                 let modeMatches = avatarMode == nil
                     || profile.avatarMode.caseInsensitiveCompare(avatarMode ?? "") == .orderedSame
-                didSucceed = symbolMatches && colorMatches && modeMatches
+                let visibilityMatches = customQuestionsPublicByDefault == nil || profile.customQuestionsPublicByDefault == customQuestionsPublicByDefault
+                didSucceed = symbolMatches && colorMatches && modeMatches && visibilityMatches
                 logAuthTrace(
                     didSucceed
                         ? "community_profile_update_succeeded"
@@ -6534,7 +6561,8 @@ final class AppState: ObservableObject {
         avatarColorSeed: String?,
         avatarMode: String?,
         avatarConfig: [String: String]?,
-        allowPublicQuestions: Bool?
+        allowPublicQuestions: Bool?,
+        customQuestionsPublicByDefault: Bool?
     ) {
         let trimmedDisplayName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedAvatarSymbolName = avatarSymbolName?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -6577,6 +6605,7 @@ final class AppState: ObservableObject {
                 avatarMode: avatarMode ?? profile.avatarMode,
                 avatarConfig: avatarConfig ?? profile.avatarConfig,
                 allowPublicQuestions: allowPublicQuestions ?? profile.allowPublicQuestions,
+                customQuestionsPublicByDefault: customQuestionsPublicByDefault ?? profile.customQuestionsPublicByDefault,
                 pageAccess: profile.pageAccess
             )
         }
@@ -6592,6 +6621,12 @@ final class AppState: ObservableObject {
             ],
             deduplicate: false
         )
+    }
+
+    func setCustomQuestionsPublicByDefault(_ enabled: Bool) async {
+        guard let profile = communityProfile else { return }
+        await updateCommunityProfile(displayName: profile.displayName, bio: profile.bio,
+                                     customQuestionsPublicByDefault: enabled)
     }
 
     func setPublicQuestionsAllowed(_ allowed: Bool) async {
@@ -7445,6 +7480,51 @@ final class AppState: ObservableObject {
         localStudyRecordUseCase.saveCustomQuestionDraft(draft, key: customQuestionDraftKey(studyID: studyID))
     }
 
+    func updateCustomQuestion(_ original: StudyRecord, draft: CustomQuestionDraft, ownerID: String) async -> StudyRecord? {
+        guard original.isCustomQuestion, !original.isDetachedLocalQuestion, draft.canSave, ownerID == customQuestionDraftOwnerID,
+              requirePageAccess(.studyDetail) else { return nil }
+        let isCurrent = makeRecordRequestValidity()
+        let useCase = recordsUseCase
+        guard let registration = await prepareRecordRegistration(reason: "edit-custom-question", validity: isCurrent),
+              isCurrent(), ownerID == customQuestionDraftOwnerID, !Task.isCancelled else { return nil }
+        do {
+            let saved = try await performWithBackendIdentityRecovery(
+                registration: registration,
+                reason: "edit-custom-question",
+                syncSettingsAfterRegistration: false,
+                validity: isCurrent,
+                operation: { registration in
+                    try await useCase.updateCustomQuestion(registration: registration, recordID: original.id, draft: draft)
+                }
+            )
+            guard isCurrent(), ownerID == customQuestionDraftOwnerID, !Task.isCancelled,
+                  saved.id == original.id, saved.isCustomQuestion else { return nil }
+            invalidateStudyLearningRecordPages()
+            localStudyRecordUseCase.saveRecord(saved)
+            reloadStudyRecordsFromStore(refreshRooms: true)
+            searchState.updateRecordResult(saved)
+            if saved.isPublic {
+                func updated(_ question: CommunityQuestion) -> CommunityQuestion {
+                    var copy = question
+                    copy.question = saved.question.question
+                    copy.answer = saved.answer
+                    copy.localization = saved.localization
+                    return copy
+                }
+                if let index = communityQuestions.firstIndex(where: { $0.id == saved.id }) {
+                    communityQuestions[index] = updated(communityQuestions[index])
+                }
+                if let liked = likedCommunityQuestions.first(where: { $0.id == saved.id }) {
+                    likedQuestionsState.upsertLikedQuestion(updated(liked), includeIfMissing: false)
+                }
+            }
+            markCloudDataChanged()
+            return saved
+        } catch {
+            return nil
+        }
+    }
+
     func createCustomQuestion(studyID: Int, draft: CustomQuestionDraft, ownerID: String) async -> StudyRecord? {
         guard ownerID == customQuestionDraftOwnerID, draft.canSave, requirePageAccess(.studyDetail) else { return nil }
         flushPendingAnswerDraftSave()
@@ -8034,7 +8114,7 @@ final class AppState: ObservableObject {
         statusMessage = nil
     }
 
-    func openStudyCategory(_ categoryID: String) {
+    func openStudyCategory(_ categoryID: String, requestingQuestion: Bool = false) {
         guard let targetCategory = studyCategoryForRoom(categoryID) else {
             return
         }
@@ -8060,7 +8140,7 @@ final class AppState: ObservableObject {
             .info,
             "학습 상세를 준비합니다. requestedCategoryID=\(categoryID), resolvedStudyID=\(targetCategory.id), rootStudyID=\(persistentRootCategoryID)"
         )
-        beginPreparedStudyOpening(categoryID: targetCategory.id)
+        beginPreparedStudyOpening(categoryID: targetCategory.id, requestingQuestion: requestingQuestion)
     }
 
     func openStudyTree(_ categoryID: String) {
@@ -8238,7 +8318,7 @@ final class AppState: ObservableObject {
             didPrepareContent && didPrepareHistory
     }
 
-    private func beginPreparedStudyOpening(categoryID: String) {
+    private func beginPreparedStudyOpening(categoryID: String, requestingQuestion: Bool) {
         cancelStudyOpening(reason: "replaced")
         studyOpeningErrorMessage = nil
 
@@ -8280,6 +8360,9 @@ final class AppState: ObservableObject {
 
             log(.info, "학습 상세 준비를 완료했습니다. studyID=\(categoryID)")
             showStudyScreen(categoryID: categoryID, isContentPrepared: true)
+            if requestingQuestion, homeStudyRoute?.categoryID == categoryID {
+                await generateQuestion(studyCategoryID: categoryID)
+            }
         }
     }
 
@@ -10375,8 +10458,18 @@ final class AppState: ObservableObject {
         }
     }
 
-    func studyChoiceIntent(for record: StudyRecord) -> String? {
-        record.question.multipleChoice?.selectedOptionId ?? localStudyRecordUseCase.loadChoiceDraft(recordID: record.id)
+    func studyChoiceDraft(for record: StudyRecord) -> StudyAnswerDraft? {
+        localStudyRecordUseCase.loadStudyAnswerDraft(recordID: record.id)
+    }
+
+    func selectStudyChoice(_ optionID: String, for record: StudyRecord) {
+        guard record.question.multipleChoice?.options.contains(where: { $0.id == optionID }) == true,
+              studyChoiceIntent(for: record) == nil else { return }
+        localStudyRecordUseCase.saveStudyAnswerDraft(StudyAnswerDraft(unsubmittedOptionID: optionID), recordID: record.id)
+    }
+
+    private func studyChoiceIntent(for record: StudyRecord) -> String? {
+        record.question.multipleChoice?.selectedOptionId ?? studyChoiceDraft(for: record)?.selectedOptionId
     }
 
     func submitStudyChoice(_ record: StudyRecord, optionID: String, pollingOwnerID: String) async {
@@ -10418,7 +10511,7 @@ final class AppState: ObservableObject {
         errorMessage = nil
         statusMessage = "답변을 채점 중입니다."
         if let selectedOptionId {
-            localStudyRecordUseCase.saveChoiceDraft(selectedOptionId, recordID: record.id)
+            localStudyRecordUseCase.saveStudyAnswerDraft(StudyAnswerDraft(selectedOptionId: selectedOptionId), recordID: record.id)
         } else {
             localStudyRecordUseCase.saveAnswerDraft(submittedAnswer, recordID: record.id)
         }
@@ -11645,7 +11738,9 @@ final class AppState: ObservableObject {
     }
 
     private func applyPreferredPendingRecord(for category: StudyCategory) {
-        guard let record = preferredPendingRecord(for: category) else {
+        guard let record = studyRoomRecordForDisplay(categoryID: category.id),
+              record.isPendingStudyQuestion || (record.hasFailedGrading &&
+                currentQuestion.map { studyRecordMatches(record, question: $0) } == true) else {
             return
         }
 
@@ -12248,7 +12343,7 @@ final class AppState: ObservableObject {
 
     private func persistAcceptedAnswerGrading(_ queuedRecord: StudyRecord) {
         var acceptedRecord = queuedRecord
-        if acceptedRecord.gradingResult == nil {
+        if acceptedRecord.gradingResult == nil && !acceptedRecord.hasFailedGrading {
             if acceptedRecord.gradingStatus == nil { acceptedRecord.gradingStatus = .queued }
             acceptedRecord.questionStatus = .grading
         }
@@ -13139,7 +13234,7 @@ final class AppState: ObservableObject {
     }
 
     func updateStudyRecordPublicity(_ record: StudyRecord, isPublic: Bool) {
-        guard !record.isFollowUp, !record.isCustomQuestion else { return }
+        guard !record.isFollowUp else { return }
         guard !record.isDetachedLocalQuestion,
               !recordsState.records.contains(where: { $0.id == record.id && $0.recordType != record.recordType }) else { return }
         guard !isPublic || record.canPublish else { return }

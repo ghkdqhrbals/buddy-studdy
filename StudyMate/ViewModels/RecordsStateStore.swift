@@ -52,7 +52,7 @@ struct RecordsStateStore {
     }
 
     mutating func removeLoadedBackendRecord(_ record: StudyRecord) {
-        guard record.isCompletedRecord else {
+        guard record.isSubmittedRecord else {
             return
         }
         totalCount = max(totalCount - 1, 0)

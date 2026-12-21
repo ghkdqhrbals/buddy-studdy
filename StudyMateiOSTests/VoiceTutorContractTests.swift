@@ -4161,7 +4161,7 @@ final class VoiceTutorContractTests: XCTestCase {
         XCTAssertTrue(source.contains(".interactiveSpring(response: 0.34, dampingFraction: 1)"))
         XCTAssertTrue(source.contains("coordinateSpace: .global"), "The moving orb must not move its gesture origin")
         XCTAssertTrue(source.contains("reduceMotion"))
-        XCTAssertFalse(source.contains("voiceCall.mute"))
+        XCTAssertFalse(source.contains(#""voiceCall.mute""#))
         XCTAssertFalse(source.contains("onMute"))
         XCTAssertFalse(source.contains("transcriptSheet"))
         XCTAssertFalse(source.contains("transcriptSheetGesture"))

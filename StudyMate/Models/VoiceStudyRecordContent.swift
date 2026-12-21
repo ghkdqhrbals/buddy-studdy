@@ -57,7 +57,7 @@ extension StudyRecord {
 
     /// Pending questions keep their existing workflow; voice is never a draft.
     var isPendingQuestion: Bool {
-        isQuestion && !isDetachedLocalQuestion && !isCustomQuestion && gradingResult == nil &&
+        isQuestion && !isDetachedLocalQuestion && !isCustomQuestion && gradingResult == nil && !(hasFailedGrading && answer != nil) &&
             questionStatus != .skipped && questionStatus != .graded && questionStatus != .completed
     }
 
@@ -68,7 +68,7 @@ extension StudyRecord {
     }
 
     var canPublish: Bool {
-        guard !isFollowUp, !isCustomQuestion else { return false }
+        guard !isFollowUp, !isDetachedLocalQuestion else { return false }
         guard isCompletedRecord else { return false }
         guard isVoiceRecord else { return true }
         return !question.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&

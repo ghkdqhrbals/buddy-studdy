@@ -8,6 +8,7 @@ struct CommonStudyRecordDetailView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
     let record: StudyRecord
+    @State private var editingRecord: StudyRecord?
     @State private var confirmsDeletion = false
     @State private var presentedIdentity: CommonRecordsIdentity?
 
@@ -37,6 +38,9 @@ struct CommonStudyRecordDetailView: View {
                 ToolbarItem(placement: .topBarTrailing) { actions }
             }
         }
+        .sheet(item: $editingRecord) { original in
+            CustomQuestionComposer(mode: .edit(original))
+        }
         .confirmationDialog(appState.strings.deleteQuestionConfirmation, isPresented: $confirmsDeletion) {
             Button(appState.strings.clear, role: .destructive) {
                 guard presentedIdentity == appState.commonRecordsIdentity else { dismiss(); return }
@@ -51,6 +55,11 @@ struct CommonStudyRecordDetailView: View {
 
     private var actions: some View {
         Menu {
+            if currentRecord.isCustomQuestion && appState.isCommunitySessionActive {
+                Button { editingRecord = currentRecord } label: {
+                    Label(appState.strings.editCustomQuestion, systemImage: "pencil")
+                }
+            }
             if appState.isCommunitySessionActive, currentRecord.isPublic || currentRecord.canPublish {
                 Button {
                     guard presentedIdentity == appState.commonRecordsIdentity else { dismiss(); return }

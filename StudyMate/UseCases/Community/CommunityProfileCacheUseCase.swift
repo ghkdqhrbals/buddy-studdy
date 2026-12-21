@@ -73,21 +73,10 @@ struct CommunityProfileCacheUseCase {
             && !cachedDisplayName.isEmpty
             && cachedDisplayName != incomingDisplayName
 
-        let resolvedProfile = shouldPreserveCachedName
-            ? CommunityUserProfile(
-                id: profile.id,
-                displayName: cachedDisplayName,
-                provider: profile.provider,
-                email: profile.email,
-                bio: profile.bio,
-                avatarURL: profile.avatarURL,
-                avatarSymbolName: profile.avatarSymbolName,
-                avatarColorSeed: profile.avatarColorSeed,
-                avatarMode: profile.avatarMode,
-                avatarConfig: profile.avatarConfig,
-                pageAccess: profile.pageAccess
-            )
-            : profile
+        var resolvedProfile = profile
+        if shouldPreserveCachedName {
+            resolvedProfile.displayName = cachedDisplayName
+        }
 
         repository.saveCommunityProfileID(resolvedProfile.id)
         repository.saveCommunityProfileDisplayName(resolvedProfile.displayName)
