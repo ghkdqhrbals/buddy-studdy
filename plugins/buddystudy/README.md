@@ -1,5 +1,12 @@
 # BuddyStudy for ChatGPT
 
+### Similar owned topics in 0.3.0
+
+The 0.3.0 package selects `/api/v1/mcp?catalog=0.3`. It uses the same OAuth resource and scopes as 0.2.2. The published 0.2.2 package continues to use `/api/v1/mcp` with its original tools and instructions.
+
+Use `find_similar_study_topics_v1` before creating a root or child topic, or when an exact name search misses. Pass one to ten proposed names in `topics`. The response contains up to three saved matches across the selection, each with an ID, title and root-to-topic path. The iOS creation sheets use the same authenticated lookup through `POST /api/v1/studies/similar-topics`. Selecting a match opens the existing topic. Creation remains a separate choice.
+
+
 End users connect their **own** BuddyStudy account to create studies and topics, request questions, submit answers for grading and manage learning records. Existing ownership checks and account quotas apply. Study/topic creation does not consume question quota. Deletion requires confirmation of the exact target. Account administration, API keys and profile edits remain excluded. Profile, saved resume and interests require the separately consented profile:read scope.
 
 ## Backend configuration
@@ -37,7 +44,7 @@ and workspace) with these values:
 | Field | Value |
 | --- | --- |
 | Name | BuddyStudy |
-| MCP URL | `https://api.ghkdqhrbals.org/api/v1/mcp` |
+| MCP URL (0.3.0) | `https://api.ghkdqhrbals.org/api/v1/mcp?catalog=0.3` |
 | Authentication | OAuth |
 | Client registration | Provided / predefined client |
 | Client ID | `buddystudy-chatgpt` |
@@ -46,7 +53,7 @@ and workspace) with these values:
 | Scopes | `learning:read learning:write learning:delete profile:read offline_access` |
 | Resource | `https://api.ghkdqhrbals.org/api/v1/mcp` |
 
-Discovery supplies `/oauth/authorize` and `/oauth/token`. The server advertises
+The package and discovery metadata specify `/oauth/authorize` and `/oauth/token`. The server advertises
 issuer identification and returns `iss` on the registered authorization callback.
 Copy the **exact** redirect shown by the management page into
 `MCP_OAUTH_REDIRECT_URIS` before using it if it differs from the stable callback.

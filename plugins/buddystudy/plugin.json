@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "buddystudy",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Create studies, practice questions, submit answers, receive grades and manage your own BuddyStudy learning records in ChatGPT.",
   "author": {
     "name": "GYUMIN HWANGBO",
@@ -39,8 +39,8 @@
             {
               "description": "Create a study and selected child without consuming question quota or generating questions. Existing normalized matches are reused without replacing settings; use a unique SQL study/topic name when testing fresh creation.",
               "prompt": "Create a BuddyStudy study about SQL and add an indexes topic.",
-              "tools_triggered": "create_root_study, create_study_topic",
-              "expected_behavior": "Create the owned root and descendant separately, or reuse normalized existing matches without replacing their settings. Do not generate a question or consume question quota."
+              "tools_triggered": "find_similar_study_topics_v1, create_root_study, create_study_topic",
+              "expected_behavior": "Show up to three similar owned topic paths first. When the learner chooses creation, create or reuse the requested root and child. Creating topics does not generate a question or consume quota."
             },
             {
               "description": "Show an owned practice question. Resolve the selected SQL study from context, reuse a pending unanswered question if one exists, or generate one asynchronously on a fresh study. Never replace an answer draft.",
@@ -90,7 +90,7 @@
         "demo_recording_url": "https://ghkdqhrbals.github.io/buddy-studdy/chatgpt-demo-2026-11-01.html"
       },
       "publication": {
-        "release_notes": "Makes email/password sign-in directly available on the BuddyStudy connection screen, separately from emailed verification codes. Invalid or expired connection links explain how to restart from ChatGPT instead of displaying a sign-in form that cannot complete. Existing account authentication, explicit learning/profile consent, permissions and usage limits are unchanged.",
+        "release_notes": "Find up to three similar topics in your saved studies before creating a new one. Matches include their study paths and recognize common Korean and English aliases.",
         "translations": {
           "ko-KR": {
             "subtitle": "ChatGPT에서 이어가는 내 학습",

@@ -1,5 +1,6 @@
 package com.buddystudy.backend.study.application.port.inbound
 
+import com.buddystudy.backend.study.application.model.SimilarStudyTopicsResponse
 import com.buddystudy.backend.auth.Principal
 import com.buddystudy.backend.study.application.model.RecordsPageResponse
 import com.buddystudy.backend.study.application.model.RootStudyCreationResponse
@@ -129,6 +130,8 @@ interface StudySyncUseCase {
 }
 
 interface StudyTreeUseCase {
+    suspend fun similarTopics(principal: Principal, topics: List<String>): SimilarStudyTopicsResponse
+
     suspend fun suggestTopics(
         principal: Principal,
         parentStudyId: Long,

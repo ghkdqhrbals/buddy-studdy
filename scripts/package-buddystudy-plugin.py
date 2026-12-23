@@ -65,8 +65,11 @@ def build(output):
     require(vendor["publication"]["release_notes"].strip(), "Release notes are required")
     require(len(mcp["mcpServers"]) == 1, "This package has one concrete MCP server")
     server = mcp["mcpServers"]["buddystudy"]
-    require(server["type"] == "streamable-http" and server["url"] == "https://api.ghkdqhrbals.org/api/v1/mcp", "Preserve the hosted MCP endpoint")
+    require(server["type"] == "streamable-http" and server["url"] == "https://api.ghkdqhrbals.org/api/v1/mcp?catalog=0.3", "Preserve the hosted MCP endpoint")
     auth = server["extensions"]["com.openai"]["auth"]
+    require(auth["authorizationUrl"] == "https://api.ghkdqhrbals.org/oauth/authorize", "Check the OAuth authorization endpoint")
+    require(auth["tokenUrl"] == "https://api.ghkdqhrbals.org/oauth/token", "Check the OAuth token endpoint")
+    require(auth["resource"] == "https://api.ghkdqhrbals.org/api/v1/mcp", "Preserve the OAuth resource")
     require(auth["type"] == "oauth" and auth["client"]["clientId"] == "buddystudy-chatgpt", "Preserve the predefined OAuth client")
     require(set(auth["baseScopes"]) == {"learning:read", "learning:write", "learning:delete", "profile:read", "offline_access"}, "OAuth scopes differ from the public contract")
     files = {"plugin.json", "mcp.json"}

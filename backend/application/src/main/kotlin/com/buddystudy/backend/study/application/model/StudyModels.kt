@@ -127,6 +127,9 @@ data class StudyTopicCreationResponse(
 
 data class StudyTopicSuggestionDetail(val topic: String, val curriculumTerminal: Boolean)
 
+data class SimilarStudyTopic(val id: Long, val topic: String, val path: List<String>)
+data class SimilarStudyTopicsResponse(val matches: List<SimilarStudyTopic>)
+
 data class StudyTopicSuggestionsResponse(
     val parentStudyId: Long,
     val suggestions: List<String>,

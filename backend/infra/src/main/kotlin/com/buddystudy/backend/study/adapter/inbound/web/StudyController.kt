@@ -146,6 +146,12 @@ class StudyController(
         authentication: Authentication,
     ): ResponseEntity<Unit> = study.deleteStudy(studyId, authentication)
 
+    @Operation(summary = "Find up to three similar topics in my saved study tree")
+    @PostMapping("/studies/similar-topics")
+    @RequirePermission(Permissions.STUDY_READ)
+    suspend fun similarTopics(@RequestBody topics: List<String>, authentication: Authentication) =
+        study.similarTopics(topics, authentication)
+
     @Operation(summary = "Recommend child study topics", description = "Reuses the system topic catalog first and generates missing recommendations for this branch only, up to 10 suggestions through descendant depth 4 (root depth zero). Recommendations do not create user study nodes or consume question quota; create only the topics the learner selects.")
     @PostMapping("/studies/{studyId}/topic-suggestions")
     @RequirePermission(Permissions.STUDY_CREATE)

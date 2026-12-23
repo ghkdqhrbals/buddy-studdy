@@ -30,6 +30,22 @@ class StudyTreeServiceTest {
     private val principal = Principal(userId = 7, deviceId = "dev-1", sessionId = 1, anonymous = false)
 
     @Test
+    fun `similar titles are ranked once across inputs and scoped to the learner`(): Unit = runBlocking {
+        studies.rows += listOf(
+            study(1, null, "Redis"), study(2, 1, "Redis Streams"),
+            study(3, 1, "AOF 기록 방식과 재작성"), study(4, 1, "AOF 입문"),
+            study(5, 1, "Redis 메모리 관리"), study(6, null, "AOF 재작성").apply { userId = 88 },
+        )
+        val result = service.similarTopics(principal, listOf("레디스", "AOF 재작성")).matches
+        assertThat(result.map { it.id }).containsExactly(1L, 2L, 3L)
+        assertThat(result.last().path).containsExactly("Redis", "AOF 기록 방식과 재작성")
+        assertThat(service.similarTopics(principal, listOf("redis-streams")).matches.first().id).isEqualTo(2L)
+        assertThat(service.similarTopics(principal, listOf("AOF재작성")).matches.first().id).isEqualTo(3L)
+        assertThat(service.similarTopics(principal, listOf("피아노")).matches).isEmpty()
+        assertThat(studies.saved).isEmpty()
+    }
+
+    @Test
     fun `curriculum recommendation keeps original root level and provider terminal classification for selected descendants`(): Unit = runBlocking {
         studies.rows += study(1, null, "MSA").apply { difficultyLevel = 8 }
         studies.rows += study(2, 1, "Service communication").apply { difficultyLevel = 2 }

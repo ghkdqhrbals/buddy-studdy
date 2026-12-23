@@ -123,6 +123,10 @@ class BuddyStudyMcpService(
         command,
     )
 
+    @RequirePermission(Permissions.STUDY_READ)
+    override suspend fun similarTopics(principal: Principal, topics: List<String>) =
+        studyTree.similarTopics(registered(principal), topics)
+
     @RequirePermission(Permissions.STUDY_CREATE)
     override suspend fun suggestStudyTopics(principal: Principal, parentStudyId: Long, count: Int) =
         studyTree.suggestTopics(

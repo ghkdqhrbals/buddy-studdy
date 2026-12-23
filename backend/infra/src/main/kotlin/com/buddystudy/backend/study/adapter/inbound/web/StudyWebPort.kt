@@ -1,5 +1,6 @@
 package com.buddystudy.backend.study.adapter.inbound.web
 
+import com.buddystudy.backend.study.application.model.SimilarStudyTopicsResponse
 import com.buddystudy.backend.study.adapter.inbound.web.dto.AnswerRequest
 import com.buddystudy.backend.study.adapter.inbound.web.dto.CreateStudyRequest
 import com.buddystudy.backend.study.adapter.inbound.web.dto.CreateStudyTopicRequest
@@ -72,6 +73,7 @@ interface StudyWebPort {
         authentication: Authentication,
     ): StudyRoomResponse
     suspend fun deleteStudy(studyId: Long, authentication: Authentication): ResponseEntity<Unit>
+    suspend fun similarTopics(topics: List<String>, authentication: Authentication): SimilarStudyTopicsResponse
     suspend fun suggestStudyTopics(studyId: Long, count: Int, authentication: Authentication): StudyTopicSuggestionsResponse
     suspend fun updateStudyTopicActivation(
         studyId: Long,

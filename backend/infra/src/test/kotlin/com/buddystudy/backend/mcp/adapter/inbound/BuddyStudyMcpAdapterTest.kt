@@ -16,6 +16,8 @@ import com.buddystudy.backend.study.application.model.StudyRecordResponse
 import com.buddystudy.backend.study.application.model.QuestionItemResponse
 import com.buddystudy.backend.study.application.model.StudyPageResponse
 import com.buddystudy.backend.study.application.model.StudyRoomResponse
+import com.buddystudy.backend.study.application.model.SimilarStudyTopic
+import com.buddystudy.backend.study.application.model.SimilarStudyTopicsResponse
 import com.buddystudy.backend.study.application.model.StudyTopicSuggestionsResponse
 import com.buddystudy.backend.study.application.model.StudyTopicsCreationResponse
 import com.buddystudy.backend.study.application.port.inbound.CreateRootStudyCommand
@@ -72,7 +74,7 @@ class BuddyStudyMcpAdapterTest {
 
         assertThat(tools.map { it.tool().name() })
             .containsExactlyElementsOf(expected.map(ToolContract::name))
-        assertThat(tools).hasSize(30)
+        assertThat(tools).hasSize(31)
 
         tools.zip(expected).forEach { (specification, contract) ->
             val tool = specification.tool()
@@ -128,6 +130,19 @@ class BuddyStudyMcpAdapterTest {
         assertThat(call(adapter, "list_pending_questions", mapOf("study_id" to 42L, "limit" to 3, "offset" to 1), authenticatedContext).isError()).isFalse()
 
         assertThat(calls).containsExactly(listOf(principal, 30, 0), listOf(principal, 3, 1, 42L))
+    }
+
+    @Test
+    fun `similar lookup forwards only proposed titles and the authenticated principal`() {
+        val adapter = adapter(proxyUseCase { method, args ->
+            assertThat(method).isEqualTo("similarTopics")
+            assertThat(args.dropLast(1)).containsExactly(principal, listOf("레디스", "AOF"))
+            SimilarStudyTopicsResponse(listOf(SimilarStudyTopic(42, "Redis", listOf("Backend", "Redis"))))
+        })
+        val result = call(adapter, "find_similar_study_topics_v1", mapOf("topics" to listOf("레디스", "AOF")), authenticatedContext)
+        assertThat(result.isError()).isFalse()
+        val payload = jacksonObjectMapper().valueToTree<com.fasterxml.jackson.databind.JsonNode>(result.structuredContent())
+        assertThat(payload.at("/matches/0/path/1").asText()).isEqualTo("Redis")
     }
 
     @Test
@@ -1164,6 +1179,16 @@ class BuddyStudyMcpAdapterTest {
             ),
             readOnly = false,
             idempotent = true,
+        ),
+        ToolContract(
+            name = "find_similar_study_topics_v1",
+            schema = objectSchema(
+                properties = mapOf("topics" to (arrayProperty(
+                    "Proposed topic names or aliases.", stringProperty(minLength = 1, maxLength = 255), maxItems = 10,
+                ) + mapOf("minItems" to 1))),
+                required = listOf("topics"),
+            ),
+            readOnly = true,
         ),
         ToolContract(
             name = "suggest_study_topics",

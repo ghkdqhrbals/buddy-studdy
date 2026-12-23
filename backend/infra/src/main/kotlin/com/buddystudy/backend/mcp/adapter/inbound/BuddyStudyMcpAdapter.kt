@@ -204,6 +204,20 @@ class BuddyStudyMcpAdapter(
                 )
             },
             tool(
+                name = SIMILAR_TOPICS_TOOL,
+                title = "Find similar topics in my studies",
+                description = "Before creating a study or topics, or when a name search misses an alias, look up existing owned topics. Present up to three matching paths. Let the learner open a match or continue creating their intended topic.",
+                schema = objectSchema(
+                    properties = mapOf("topics" to (arrayProperty(
+                        "Proposed topic names or aliases.", stringProperty(minLength = 1, maxLength = 255), maxItems = 10,
+                    ) + mapOf("minItems" to 1))),
+                    required = listOf("topics"),
+                ),
+                readOnly = true,
+            ) { principal, args ->
+                buddyStudy.similarTopics(principal, args.optionalStringList("topics") ?: throw McpArgumentException("topics is required."))
+            },
+            tool(
                 name = "suggest_study_topics",
                 title = "Recommend child study topics",
                 description = "Recommend a bounded list of child topics under one owned study node, using the shared catalog before generating missing suggestions. Supports four descendant levels below root depth zero and returns depth/maxDepth metadata. This does not create user studies, select the lesson focus, generate questions or consume question quota. Offer the recommendations for explicit learner selection, create only selected topics, then lazily request suggestions for a selected saved child if the learner wants to go deeper.",
@@ -1004,7 +1018,8 @@ class BuddyStudyMcpAdapter(
     private class McpArgumentException(message: String) : RuntimeException(message)
 
     companion object {
-        val OAUTH_READ_TOOLS = setOf("list_studies", "get_study", "list_pending_questions", "get_question_process", "list_records", "get_record", "get_topic_stats", "get_study_growth", "get_grading_process", "list_study_learning_records", "get_voice_learning_record", "list_voice_tutor_sessions", "get_voice_tutor_session", "get_voice_tutor_quota", "get_question_thread")
+        const val SIMILAR_TOPICS_TOOL = "find_similar_study_topics_v1"
+        val OAUTH_READ_TOOLS = setOf(SIMILAR_TOPICS_TOOL, "list_studies", "get_study", "list_pending_questions", "get_question_process", "list_records", "get_record", "get_topic_stats", "get_study_growth", "get_grading_process", "list_study_learning_records", "get_voice_learning_record", "list_voice_tutor_sessions", "get_voice_tutor_session", "get_voice_tutor_quota", "get_question_thread")
         val OAUTH_RESOURCE_SCOPES = mapOf(
             "buddystudy://studies" to "learning:read",
             "buddystudy://records/recent" to "learning:read",

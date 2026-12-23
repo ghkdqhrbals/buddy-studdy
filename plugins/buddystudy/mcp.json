@@ -3,11 +3,13 @@
   "mcpServers": {
     "buddystudy": {
       "type": "streamable-http",
-      "url": "https://api.ghkdqhrbals.org/api/v1/mcp",
+      "url": "https://api.ghkdqhrbals.org/api/v1/mcp?catalog=0.3",
       "extensions": {
         "com.openai": {
           "auth": {
             "type": "oauth",
+            "authorizationUrl": "https://api.ghkdqhrbals.org/oauth/authorize",
+            "tokenUrl": "https://api.ghkdqhrbals.org/oauth/token",
             "client": {
               "mode": "provided",
               "clientId": "buddystudy-chatgpt",

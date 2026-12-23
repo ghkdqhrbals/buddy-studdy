@@ -9,11 +9,12 @@ import com.buddystudy.backend.common.application.json.JsonMapperProvider
 import com.buddystudy.backend.mcp.adapter.inbound.BuddyStudyMcpAdapter
 import com.buddystudy.backend.mcp.adapter.inbound.BuddyStudyMcpPort
 import com.buddystudy.backend.mcp.adapter.inbound.McpExchangeLogger
+import com.buddystudy.backend.study.application.model.SimilarStudyTopic
+import com.buddystudy.backend.study.application.model.SimilarStudyTopicsResponse
 import com.buddystudy.backend.mcp.application.port.inbound.BuddyStudyMcpUseCase
 import com.buddystudy.backend.study.application.model.StudyPageResponse
 import com.fasterxml.jackson.databind.JsonNode
 import io.modelcontextprotocol.server.McpStatelessServerFeatures
-import io.modelcontextprotocol.server.McpStatelessAsyncServer
 import io.modelcontextprotocol.spec.McpSchema
 import io.modelcontextprotocol.spec.McpError
 import org.assertj.core.api.Assertions.assertThat
@@ -206,7 +207,8 @@ class McpServerConfigTest {
             val names = JsonMapperProvider.mapper.readTree(responseBody)
                 .path("result").path("tools").map { it.path("name").asText() }
 
-            assertThat(names).hasSize(catalog.tools().size)
+            assertThat(names).hasSize(catalog.tools().size - 1)
+            assertThat(names).doesNotContain(BuddyStudyMcpAdapter.SIMILAR_TOPICS_TOOL)
             assertThat(names).contains("create_root_study")
             assertThat(names).doesNotContain("create_study")
         } finally {
@@ -378,10 +380,42 @@ class McpServerConfigTest {
                 .bodyValue("""{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}""")
                 .exchange().expectStatus().isOk.expectBody(String::class.java).returnResult().responseBody!!
             val names = JsonMapperProvider.mapper.readTree(body).path("result").path("tools").map { it.path("name").asText() }
-            assertThat(names.toSet()).isEqualTo(BuddyStudyMcpAdapter.OAUTH_TOOL_SCOPES.keys)
+            assertThat(names.toSet()).isEqualTo(BuddyStudyMcpAdapter.OAUTH_TOOL_SCOPES.keys - BuddyStudyMcpAdapter.SIMILAR_TOPICS_TOOL)
+            val current = fixture.client.post().uri(BuddyStudyMcpPort.ENDPOINT + "?catalog=0.3").mcpHeaders()
+                .bodyValue("""{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}""")
+                .exchange().expectStatus().isOk.expectBody(String::class.java).returnResult().responseBody!!
+            val currentNames = JsonMapperProvider.mapper.readTree(current).path("result").path("tools").map { it.path("name").asText() }
+            assertThat(currentNames.toSet()).isEqualTo(names.toSet() + BuddyStudyMcpAdapter.SIMILAR_TOPICS_TOOL)
             assertThat(names).contains("get_my_context", "request_question", "submit_answer")
             assertThat(names).doesNotContain("update_my_learning_context")
             assertThat(BuddyStudyMcpAdapter.OAUTH_TOOL_SCOPES["get_my_context"]).isEqualTo("profile:read")
+        } finally { fixture.server.close() }
+    }
+
+    @Test
+    fun `only the new catalog with a learning read grant can call similar topics`() {
+        val calls = AtomicInteger()
+        val useCase = Proxy.newProxyInstance(
+            BuddyStudyMcpUseCase::class.java.classLoader, arrayOf(BuddyStudyMcpUseCase::class.java),
+        ) { _, method, _ ->
+            check(method.name == "similarTopics")
+            calls.incrementAndGet()
+            SimilarStudyTopicsResponse(listOf(SimilarStudyTopic(42, "Redis", listOf("Redis"))))
+        } as BuddyStudyMcpUseCase
+        val fixture = fixture(BuddyStudyMcpAdapter(useCase, JsonMapperProvider.mapper), config = McpServerConfig(true),
+            principalProvider = { exchange ->
+                Principal(7, "mcp:catalog", 0, false, oauthScopes = setOf(exchange.request.headers.getFirst("X-Test-Scope").orEmpty()))
+            })
+        try {
+            fun lookup(suffix: String, scope: String) = fixture.client.post().uri(BuddyStudyMcpPort.ENDPOINT + suffix).mcpHeaders()
+                .header("X-Test-Scope", scope)
+                .bodyValue(mapOf("jsonrpc" to "2.0", "id" to 1, "method" to "tools/call", "params" to
+                    mapOf("name" to "find_similar_study_topics_v1", "arguments" to mapOf("topics" to listOf("레디스")))))
+                .exchange().expectStatus().isOk.expectBody()
+            lookup("", "learning:read").jsonPath("$.error").exists()
+            lookup("?catalog=0.3", "learning:write").jsonPath("$.result.structuredContent.error.status").isEqualTo(403)
+            lookup("?catalog=0.3", "learning:read").jsonPath("$.result.structuredContent.matches[0].topic").isEqualTo("Redis")
+            assertThat(calls.get()).isEqualTo(1)
         } finally { fixture.server.close() }
     }
 
@@ -496,9 +530,7 @@ class McpServerConfigTest {
             this.mcp.allowedOrigins = emptyList()
         }
         val jsonMapper = config.buddyStudyMcpJsonMapper(JsonMapperProvider.mapper)
-        val transport = config.buddyStudyMcpTransport(jsonMapper, properties)
-        val server = config.buddyStudyMcpServer(
-            transport = transport,
+        val server = config.catalogs(
             jsonMapper = jsonMapper,
             mcp = mcp,
             properties = properties,
@@ -506,7 +538,7 @@ class McpServerConfigTest {
             objectMapper = JsonMapperProvider.mapper,
         )
         return Fixture(
-            client = WebTestClient.bindToRouterFunction(config.buddyStudyMcpRouterFunction(transport))
+            client = WebTestClient.bindToRouterFunction(config.buddyStudyMcpRouterFunction(server))
                 .webFilter<WebTestClient.RouterFunctionSpec>(WebFilter { exchange, chain ->
                     principalProvider(exchange)?.let { exchange.attributes[BearerTokenFilter.AUTHENTICATED_PRINCIPAL_ATTRIBUTE] = it }
                     parentRequestId?.let { exchange.attributes[RequestLoggingFilter.REQUEST_ID_ATTRIBUTE] = it }
@@ -523,7 +555,7 @@ class McpServerConfigTest {
 
     private data class Fixture(
         val client: WebTestClient,
-        val server: McpStatelessAsyncServer,
+        val server: McpServerConfig.Catalogs,
     )
 
     private object EmptyMcpPort : BuddyStudyMcpPort {

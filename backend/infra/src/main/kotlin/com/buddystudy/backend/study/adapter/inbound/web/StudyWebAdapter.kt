@@ -182,6 +182,9 @@ class StudyWebAdapter(
         return ResponseEntity.noContent().build()
     }
 
+    override suspend fun similarTopics(topics: List<String>, authentication: Authentication) =
+        studyTreeUseCase.similarTopics(authentication.principalOrThrow(), topics)
+
     override suspend fun suggestStudyTopics(studyId: Long, count: Int, authentication: Authentication) =
         studyTreeUseCase.suggestTopics(
             principal = authentication.principalOrThrow(),

@@ -1,6 +1,7 @@
 package com.buddystudy.backend.mcp.application.port.inbound
 
 import com.buddystudy.backend.study.application.port.inbound.CustomRecordInput
+import com.buddystudy.backend.study.application.model.SimilarStudyTopicsResponse
 import com.buddystudy.backend.auth.Principal
 import com.buddystudy.backend.learningcontext.application.model.LearningContextPatchCommand
 import com.buddystudy.backend.learningcontext.application.model.LearningContextResponse
@@ -64,6 +65,8 @@ interface BuddyStudyMcpUseCase {
         parentStudyId: Long,
         command: CreateStudyTopicCommand,
     ): StudyTopicCreationResponse
+
+    suspend fun similarTopics(principal: Principal, topics: List<String>): SimilarStudyTopicsResponse
 
     suspend fun suggestStudyTopics(
         principal: Principal,

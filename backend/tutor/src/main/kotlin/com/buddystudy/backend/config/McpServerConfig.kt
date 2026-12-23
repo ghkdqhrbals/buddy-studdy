@@ -21,6 +21,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.web.reactive.function.server.RouterFunction
+import org.springframework.web.reactive.function.server.RequestPredicates
+import org.springframework.web.reactive.function.server.RouterFunctions
 import java.time.Duration
 
 @Configuration
@@ -32,8 +34,7 @@ class McpServerConfig(
     fun buddyStudyMcpJsonMapper(objectMapper: ObjectMapper): McpJsonMapper =
         JacksonMcpJsonMapper(objectMapper)
 
-    @Bean
-    fun buddyStudyMcpTransport(
+    private fun transport(
         jsonMapper: McpJsonMapper,
         properties: BuddyStudyProperties,
     ): WebFluxStatelessServerTransport {
@@ -66,19 +67,49 @@ class McpServerConfig(
             .build()
     }
 
+    class Catalogs(
+        val routes: RouterFunction<*>,
+        private val legacy: McpStatelessAsyncServer,
+        private val current: McpStatelessAsyncServer,
+    ) : AutoCloseable {
+        override fun close() {
+            try { current.close() } finally { legacy.close() }
+        }
+    }
+
     @Bean
-    fun buddyStudyMcpRouterFunction(
-        transport: WebFluxStatelessServerTransport,
-    ): RouterFunction<*> = transport.routerFunction
+    fun buddyStudyMcpRouterFunction(catalogs: Catalogs): RouterFunction<*> = catalogs.routes
 
     @Bean(destroyMethod = "close")
-    fun buddyStudyMcpServer(
+    fun catalogs(
+        jsonMapper: McpJsonMapper,
+        mcp: BuddyStudyMcpPort,
+        properties: BuddyStudyProperties,
+        exchangeLogger: McpExchangeLogger,
+        objectMapper: ObjectMapper,
+    ): Catalogs {
+        val legacy = transport(jsonMapper, properties)
+        val current = transport(jsonMapper, properties)
+        val legacyServer = server(legacy, jsonMapper, mcp, properties, exchangeLogger, objectMapper, false)
+        try {
+            val currentServer = server(current, jsonMapper, mcp, properties, exchangeLogger, objectMapper, true)
+            val routes = RouterFunctions.nest(RequestPredicates.queryParam("catalog", "0.3"), current.routerFunction)
+                .andOther(RouterFunctions.nest({ !it.queryParam("catalog").isPresent }, legacy.routerFunction))
+            return Catalogs(routes, legacyServer, currentServer)
+        } catch (error: Exception) {
+            legacyServer.close()
+            throw error
+        }
+    }
+
+    private fun server(
         transport: WebFluxStatelessServerTransport,
         jsonMapper: McpJsonMapper,
         mcp: BuddyStudyMcpPort,
         properties: BuddyStudyProperties,
         exchangeLogger: McpExchangeLogger,
         objectMapper: ObjectMapper,
+        current: Boolean,
     ): McpStatelessAsyncServer = McpServer.async(McpScopedServerTransport(McpLoggingServerTransport(
         delegate = transport,
         exchangeLogger = exchangeLogger,
@@ -87,8 +118,8 @@ class McpServerConfig(
     )))
         .jsonMapper(jsonMapper)
         .jsonSchemaValidator(McpJsonSchemaValidatorProvider.create())
-        .serverInfo("buddystudy-mcp", "0.1.0")
-        .instructions(SERVER_INSTRUCTIONS)
+        .serverInfo("buddystudy-mcp", if (current) "0.3.0" else "0.1.0")
+        .instructions(if (current) SERVER_INSTRUCTIONS + "\n" + SIMILAR_TOPIC_INSTRUCTIONS else SERVER_INSTRUCTIONS)
         .requestTimeout(Duration.ofSeconds(properties.mcp.requestTimeoutSeconds.coerceIn(5, 120)))
         .capabilities(
             McpSchema.ServerCapabilities.builder()
@@ -96,11 +127,16 @@ class McpServerConfig(
                 .resources(false, false)
                 .build(),
         )
-        .tools(mcp.tools().filter { !oauthEnabled || it.tool().name() in BuddyStudyMcpAdapter.OAUTH_TOOL_SCOPES })
+        .tools(mcp.tools().filter {
+            val name = it.tool().name()
+            (current || name != BuddyStudyMcpAdapter.SIMILAR_TOPICS_TOOL) &&
+                (!oauthEnabled || name in BuddyStudyMcpAdapter.OAUTH_TOOL_SCOPES)
+        })
         .resources(mcp.resources().filter { !oauthEnabled || it.resource().uri() in BuddyStudyMcpAdapter.OAUTH_READ_RESOURCES })
         .build()
 
     private companion object {
+        const val SIMILAR_TOPIC_INSTRUCTIONS = "Before creating root or child topics, call find_similar_study_topics_v1 with the proposed titles. Show up to three owned paths when matches exist and let the learner choose an existing topic or continue with creation. Also use this lookup for aliases when list_studies finds no exact match."
         val SERVER_INSTRUCTIONS = """
             BuddyStudy data is private to the authenticated account. Never request or infer a user ID.
             Preserve user-authored answers exactly. Root-study creation, child-topic creation, and question generation are separate operations.

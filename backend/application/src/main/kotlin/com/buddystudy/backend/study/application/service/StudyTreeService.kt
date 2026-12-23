@@ -1,5 +1,6 @@
 package com.buddystudy.backend.study.application.service
 
+import com.buddystudy.backend.study.application.model.SimilarStudyTopicsResponse
 import com.buddystudy.backend.auth.Principal
 import com.buddystudy.backend.auth.application.port.outbound.UserPort
 import com.buddystudy.backend.common.application.error.ApiErrorCode
@@ -31,6 +32,13 @@ class StudyTreeService(
     private val topicCatalog: SystemTopicCatalogPort,
 ) : StudyTreeUseCase {
     private val logger = LoggerFactory.getLogger(javaClass)
+
+    override suspend fun similarTopics(principal: Principal, topics: List<String>): SimilarStudyTopicsResponse {
+        if (topics.size !in 1..10 || topics.any { it.isBlank() || it.length > 255 }) {
+            throw ApiException(HttpStatus.UNPROCESSABLE_ENTITY, ApiErrorCode.VALIDATION_ERROR, "Expected 1 to 10 topic names of up to 255 characters.")
+        }
+        return OwnedTopicMatcher.find(topics, studies.findAllByUserId(principal.userId))
+    }
 
     override suspend fun suggestTopics(
         principal: Principal,
