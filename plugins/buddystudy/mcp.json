@@ -22,7 +22,24 @@
               "learning:delete",
               "profile:read",
               "offline_access"
-            ]
+            ],
+            "authorizationServerBase": "https://api.ghkdqhrbals.org",
+            "defaultScopes": [
+              "learning:read"
+            ],
+            "scopesSupported": [
+              "learning:read",
+              "learning:write",
+              "learning:delete",
+              "profile:read",
+              "offline_access"
+            ],
+            "revocationUrl": "https://api.ghkdqhrbals.org/oauth/revoke",
+            "tokenEndpointAuthMethodsSupported": [
+              "none"
+            ],
+            "authorizationResponseIssParameterSupported": true,
+            "oidcEnabled": false
           }
         }
       }
