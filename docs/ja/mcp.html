@@ -3,8 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BuddyStudy公式MCPサーバーに接続する | BuddyStudy</title>
-  <meta name="description" content="Codexで学んだ質問と回答をBuddyStudyに保存し、復習するトピックを探せます。">
+  <title>ChatGPTとCodexにBuddyStudyをインストール | BuddyStudy MCP</title>
+  <meta name="description" content="ChatGPTやCodexで学んだ内容を保存し、以前の問題にもう一度挑戦できます。">
+  <meta property="og:title" content="ChatGPTとCodexにBuddyStudyをインストール | BuddyStudy MCP">
+  <meta property="og:description" content="ChatGPTやCodexで学んだ内容を保存し、以前の問題にもう一度挑戦できます。">
+  <meta property="og:image" content="https://ghkdqhrbals.github.io/buddy-studdy/assets/buddystudy-icon.png">
   <link rel="canonical" href="https://ghkdqhrbals.github.io/buddy-studdy/ja/mcp.html">
   <link rel="alternate" hreflang="ko" href="https://ghkdqhrbals.github.io/buddy-studdy/mcp.html">
   <link rel="alternate" hreflang="en" href="https://ghkdqhrbals.github.io/buddy-studdy/en/mcp.html">
@@ -17,33 +20,46 @@
 <body>
   <main>
     <nav aria-label="言語"><a class="home" href="./">BuddyStudy</a><a href="../mcp.html" lang="ko">한국어</a><a href="../en/mcp.html" lang="en">English</a><strong>日本語</strong></nav>
-    <header>
-      <h1>BuddyStudy MCP</h1>
-      <p class="lead">Codexで学んだ質問と回答をBuddyStudyに保存し、復習するトピックを探せます。</p>
+    <header class="setup">
+      <img width="68" height="68" alt="" src="../assets/buddystudy-mark.svg">
+      <h1>BuddyStudyを接続</h1>
+      <p class="lead">ChatGPTやCodexで学んだ内容を保存し、以前の問題にもう一度挑戦できます。</p>
+      <a class="plugin" href="https://chatgpt.com/plugins/plugin_asdk_app_6ae65ced3f908191ba7ddf9ba790bd25?open_in_app">公式プラグインをインストール ↗</a>
+      <p class="signup">初めての方は<a href="https://apps.apple.com/app/id6774108938">iPhoneアプリで登録</a>してください。</p>
     </header>
-    <section>
-      <h2>Codexに依頼する</h2>
-      <p class="sample" id="prompt">BuddyStudy公式MCPサーバー https://api.ghkdqhrbals.org/api/v1/mcp?catalog=0.3 をbuddystudyとして接続して。学習の読み取りと書き込み、接続の維持だけを許可したい。</p>
-      <button type="button" data-copy="prompt" data-success="コピーしました" data-failure="テキストを選択してコピーしてください。" hidden>依頼文をコピー</button>
-      <p>アプリと同じアカウントでログインし、権限を確認してください。接続後、新しいチャットで「BuddyStudyの学習一覧を見せて」と依頼できます。</p>
-      <p><a href="codex-connection-2026-12-24.html">接続について</a></p>
+    <section class="first-use">
+      <h2>インストール後の手順</h2>
+      <p>プラグインで「接続」を選択し、アプリと同じアカウントでログインします。必要な権限を確認して接続を許可してください。</p>
+      <h3>新しいチャットで試してみましょう</h3>
+      <div class="example">
+        <p id="first">BuddyStudyの学習一覧を見せて。</p>
+        <button type="button" data-copy="first" data-success="コピーしました" data-failure="テキストを選択してコピーしてください。" hidden>依頼文をコピー</button>
+      </div>
+      <p>まだ学習がない場合は「BuddyStudyにデータベースのスタディを作って」と依頼してみてください。</p>
     </section>
-    <section>
-      <h2>ChatGPTで利用する</h2>
-      <p>プラグインでBuddyStudyを検索するか、下の公式ページを開きます。インストール済みの場合は設定から再接続できます。</p>
-      <a class="plugin" href="https://chatgpt.com/plugins/plugin_asdk_app_6ae65ced3f908191ba7ddf9ba790bd25">公式プラグインを開く ↗</a>
-    </section>
-    <section>
-      <h2>サーバー情報</h2>
-      <p><a href="https://registry.modelcontextprotocol.io/v0.1/servers/io.github.ghkdqhrbals%2Fbuddystudy/versions/latest">io.github.ghkdqhrbals/buddystudy</a></p>
-      <code id="server">https://api.ghkdqhrbals.org/api/v1/mcp?catalog=0.3</code>
-      <button type="button" data-copy="server" data-success="コピーしました" data-failure="テキストを選択してコピーしてください。" hidden>URLをコピー</button>
-      <details>
-        <summary>ターミナルから接続する</summary>
-        <p>最新版のCodex CLIで次のコマンドを実行し、ブラウザで必要な権限を確認してから許可してください。</p>
-        <code>codex mcp add buddystudy --url 'https://api.ghkdqhrbals.org/api/v1/mcp?catalog=0.3'</code>
-        <p>再ログイン時に学習の読み書きと接続の維持のみを希望する場合は、次のコマンドを使います。</p>
-        <code>codex mcp login buddystudy --scopes learning:read,learning:write,offline_access</code>
+    <section class="help">
+      <details id="reconnect">
+        <summary>インストールやログインができない場合</summary>
+        <p>アプリが開かない場合は<a href="https://chatgpt.com/plugins/plugin_asdk_app_6ae65ced3f908191ba7ddf9ba790bd25">ウェブでインストール</a>してください。検索する場合は「<strong>BuddyStudy</strong>」と入力し、公開者が<strong>GYUMIN HWANGBO</strong>であることを確認してください。</p>
+        <p>再ログインを求められた場合は、<a href="https://chatgpt.com/settings/plugins-settings">ChatGPTのプラグイン設定</a>でBuddyStudyを選択して再接続してください。</p>
+      </details>
+      <details id="codex">
+        <summary>CodexでMCPサーバーに直接接続する</summary>
+        <p>プラグインを使わずに接続するには、以下の依頼文をCodexに貼り付けて、ブラウザでログインし、接続を許可してください。</p>
+        <p class="sample" id="prompt">BuddyStudy公式MCPサーバー https://api.ghkdqhrbals.org/api/v1/mcp?catalog=0.3 をbuddystudyとして接続して。学習の読み取りと書き込み、接続の維持だけを許可したい。</p>
+        <button type="button" data-copy="prompt" data-success="コピーしました" data-failure="テキストを選択してコピーしてください。" hidden>依頼文をコピー</button>
+        <p><a href="codex-connection-2026-12-24.html">接続について</a></p>
+        <h3>公式サーバーURL</h3>
+        <p><a href="https://registry.modelcontextprotocol.io/v0.1/servers/io.github.ghkdqhrbals%2Fbuddystudy/versions/latest">io.github.ghkdqhrbals/buddystudy</a></p>
+        <code id="server">https://api.ghkdqhrbals.org/api/v1/mcp?catalog=0.3</code>
+        <button type="button" data-copy="server" data-success="コピーしました" data-failure="テキストを選択してコピーしてください。" hidden>URLをコピー</button>
+        <details>
+          <summary>ターミナルから接続する</summary>
+          <p>最新版のCodex CLIで次のコマンドを実行し、ブラウザで必要な権限を確認してから許可してください。</p>
+          <code>codex mcp add buddystudy --url 'https://api.ghkdqhrbals.org/api/v1/mcp?catalog=0.3'</code>
+          <p>再ログイン時に学習の読み書きと接続の維持のみを希望する場合は、次のコマンドを使います。</p>
+          <code>codex mcp login buddystudy --scopes learning:read,learning:write,offline_access</code>
+        </details>
       </details>
     </section>
     <footer><a href="https://api.ghkdqhrbals.org/oauth/manage">接続の管理</a> · <a href="privacy.html">プライバシーポリシー</a> · <a href="https://openai.com/policies/privacy-policy/">OpenAI Privacy</a></footer>

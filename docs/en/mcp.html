@@ -3,8 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Connect the official BuddyStudy MCP server | BuddyStudy</title>
-  <meta name="description" content="Save questions and answers from Codex to BuddyStudy and find topics to review.">
+  <title>Install BuddyStudy for ChatGPT and Codex | BuddyStudy MCP</title>
+  <meta name="description" content="Save what you study in ChatGPT and Codex and revisit past questions.">
+  <meta property="og:title" content="Install BuddyStudy for ChatGPT and Codex | BuddyStudy MCP">
+  <meta property="og:description" content="Save what you study in ChatGPT and Codex and revisit past questions.">
+  <meta property="og:image" content="https://ghkdqhrbals.github.io/buddy-studdy/assets/buddystudy-icon.png">
   <link rel="canonical" href="https://ghkdqhrbals.github.io/buddy-studdy/en/mcp.html">
   <link rel="alternate" hreflang="ko" href="https://ghkdqhrbals.github.io/buddy-studdy/mcp.html">
   <link rel="alternate" hreflang="en" href="https://ghkdqhrbals.github.io/buddy-studdy/en/mcp.html">
@@ -17,33 +20,46 @@
 <body>
   <main>
     <nav aria-label="Language"><a class="home" href="./">BuddyStudy</a><a href="../mcp.html" lang="ko">한국어</a><strong>English</strong><a href="../ja/mcp.html" lang="ja">日本語</a></nav>
-    <header>
-      <h1>BuddyStudy MCP</h1>
-      <p class="lead">Save questions and answers from Codex to BuddyStudy and find topics to review.</p>
+    <header class="setup">
+      <img width="68" height="68" alt="" src="../assets/buddystudy-mark.svg">
+      <h1>Connect BuddyStudy</h1>
+      <p class="lead">Save what you study in ChatGPT and Codex and revisit past questions.</p>
+      <a class="plugin" href="https://chatgpt.com/plugins/plugin_asdk_app_6ae65ced3f908191ba7ddf9ba790bd25?open_in_app">Install the official plugin ↗</a>
+      <p class="signup">New to BuddyStudy? <a href="https://apps.apple.com/app/id6774108938">Create an account in the iPhone app first</a>.</p>
     </header>
-    <section>
-      <h2>Ask Codex</h2>
-      <p class="sample" id="prompt">Connect the official BuddyStudy MCP server at https://api.ghkdqhrbals.org/api/v1/mcp?catalog=0.3 as buddystudy. Request only learning:read, learning:write and offline_access.</p>
-      <button type="button" data-copy="prompt" data-success="Copied" data-failure="Select the text to copy it." hidden>Copy request</button>
-      <p>Sign in with the same account you use in the app and review the requested access. Start a new chat and ask “Show my BuddyStudy studies.”</p>
-      <p><a href="codex-connection-2026-12-24.html">Connection notice</a></p>
+    <section class="first-use">
+      <h2>After installation</h2>
+      <p>Choose Connect in the plugin. Sign in with the account you use in the app, review the requested permissions and approve the connection.</p>
+      <h3>Try this in a new chat</h3>
+      <div class="example">
+        <p id="first">Show me my studies in BuddyStudy.</p>
+        <button type="button" data-copy="first" data-success="Copied" data-failure="Select the text to copy it." hidden>Copy prompt</button>
+      </div>
+      <p>No studies yet? Try “Create a study on databases in BuddyStudy.”</p>
     </section>
-    <section>
-      <h2>Use BuddyStudy in ChatGPT</h2>
-      <p>Search for BuddyStudy in Plugins or open its official page. If you already have it installed, you can reconnect your account in settings.</p>
-      <a class="plugin" href="https://chatgpt.com/plugins/plugin_asdk_app_6ae65ced3f908191ba7ddf9ba790bd25">Open the official plugin ↗</a>
-    </section>
-    <section>
-      <h2>Server details</h2>
-      <p><a href="https://registry.modelcontextprotocol.io/v0.1/servers/io.github.ghkdqhrbals%2Fbuddystudy/versions/latest">io.github.ghkdqhrbals/buddystudy</a></p>
-      <code id="server">https://api.ghkdqhrbals.org/api/v1/mcp?catalog=0.3</code>
-      <button type="button" data-copy="server" data-success="Copied" data-failure="Select the text to copy it." hidden>Copy server URL</button>
-      <details>
-        <summary>Connect from a terminal</summary>
-        <p>Run this command with an up-to-date Codex CLI. Review the requested permissions in the browser before you grant access.</p>
-        <code>codex mcp add buddystudy --url 'https://api.ghkdqhrbals.org/api/v1/mcp?catalog=0.3'</code>
-        <p>To sign in again with just learning access and refresh permission, run the command below.</p>
-        <code>codex mcp login buddystudy --scopes learning:read,learning:write,offline_access</code>
+    <section class="help">
+      <details id="reconnect">
+        <summary>Need help installing or signing in?</summary>
+        <p>If the app does not open, <a href="https://chatgpt.com/plugins/plugin_asdk_app_6ae65ced3f908191ba7ddf9ba790bd25">install on the web</a>. In the directory, search for <strong>BuddyStudy</strong> by <strong>GYUMIN HWANGBO</strong>.</p>
+        <p>If asked to sign in again, select BuddyStudy in <a href="https://chatgpt.com/settings/plugins-settings">ChatGPT plugin settings</a> and reconnect.</p>
+      </details>
+      <details id="codex">
+        <summary>Connect the MCP server directly in Codex</summary>
+        <p>To connect without the plugin, paste this request into Codex. Sign in and approve access in your browser.</p>
+        <p class="sample" id="prompt">Connect the official BuddyStudy MCP server at https://api.ghkdqhrbals.org/api/v1/mcp?catalog=0.3 as buddystudy. Request only learning:read, learning:write and offline_access.</p>
+        <button type="button" data-copy="prompt" data-success="Copied" data-failure="Select the text to copy it." hidden>Copy request</button>
+        <p><a href="codex-connection-2026-12-24.html">Connection notice</a></p>
+        <h3>Official server URL</h3>
+        <p><a href="https://registry.modelcontextprotocol.io/v0.1/servers/io.github.ghkdqhrbals%2Fbuddystudy/versions/latest">io.github.ghkdqhrbals/buddystudy</a></p>
+        <code id="server">https://api.ghkdqhrbals.org/api/v1/mcp?catalog=0.3</code>
+        <button type="button" data-copy="server" data-success="Copied" data-failure="Select the text to copy it." hidden>Copy server URL</button>
+        <details>
+          <summary>Connect from a terminal</summary>
+          <p>Run this command with an up-to-date Codex CLI. Review the requested permissions in the browser before you grant access.</p>
+          <code>codex mcp add buddystudy --url 'https://api.ghkdqhrbals.org/api/v1/mcp?catalog=0.3'</code>
+          <p>To sign in again with just learning access and refresh permission, run the command below.</p>
+          <code>codex mcp login buddystudy --scopes learning:read,learning:write,offline_access</code>
+        </details>
       </details>
     </section>
     <footer><a href="https://api.ghkdqhrbals.org/oauth/manage">Manage connections</a> · <a href="privacy.html">Privacy policy</a> · <a href="https://openai.com/policies/privacy-policy/">OpenAI Privacy</a></footer>

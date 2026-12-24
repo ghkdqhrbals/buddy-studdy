@@ -6,7 +6,13 @@ The macOS menu bar target remains in the repository, but public release work is 
 
 ## BuddyStudy MCP · 버디스터디 공식 MCP 서버
 
-[설치 안내](https://ghkdqhrbals.github.io/buddy-studdy/mcp.html) · [English](https://ghkdqhrbals.github.io/buddy-studdy/en/mcp.html) · [日本語](https://ghkdqhrbals.github.io/buddy-studdy/ja/mcp.html) · [Official ChatGPT plugin](https://chatgpt.com/plugins/plugin_asdk_app_6ae65ced3f908191ba7ddf9ba790bd25)
+[설치 안내](https://ghkdqhrbals.github.io/buddy-studdy/mcp.html) · [English](https://ghkdqhrbals.github.io/buddy-studdy/en/mcp.html) · [日本語](https://ghkdqhrbals.github.io/buddy-studdy/ja/mcp.html)
+
+[ChatGPT와 Codex에 BuddyStudy 설치](https://chatgpt.com/plugins/plugin_asdk_app_6ae65ced3f908191ba7ddf9ba790bd25?open_in_app) · [브라우저에서 열기](https://chatgpt.com/plugins/plugin_asdk_app_6ae65ced3f908191ba7ddf9ba790bd25)
+
+앱과 같은 계정으로 로그인한 뒤 새 대화에서 “BuddyStudy에서 내 학습 목록을 보여줘”라고 요청하세요. 계정이 없다면 [iPhone 앱에서 먼저 가입](https://apps.apple.com/app/id6774108938)하세요.
+
+### Direct Codex connection
 
 > 버디스터디 공식 MCP 서버 `https://api.ghkdqhrbals.org/api/v1/mcp?catalog=0.3`를 Codex에 연결해줘. 학습 조회와 저장, 연결 유지 권한만 요청해줘.
 

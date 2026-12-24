@@ -9,7 +9,11 @@
 - [日本語の接続方法](https://ghkdqhrbals.github.io/buddy-studdy/ja/mcp.html)
 - [MCP Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.ghkdqhrbals%2Fbuddystudy/versions/latest)
 - [Server manifest](https://github.com/ghkdqhrbals/buddy-studdy/blob/main/server.json)
-- [Official ChatGPT plugin](https://chatgpt.com/plugins/plugin_asdk_app_6ae65ced3f908191ba7ddf9ba790bd25)
+- [Official ChatGPT and Codex plugin](https://chatgpt.com/plugins/plugin_asdk_app_6ae65ced3f908191ba7ddf9ba790bd25)
+
+Install BuddyStudy (버디스터디) by GYUMIN HWANGBO from the shared ChatGPT and Codex directory. Search for the exact name BuddyStudy or use the [official install link](https://chatgpt.com/plugins/plugin_asdk_app_6ae65ced3f908191ba7ddf9ba790bd25?open_in_app). Sign in with your own BuddyStudy account and review permissions. New users can [create an account in the iPhone app](https://apps.apple.com/app/id6774108938). To verify a connection, ask “Show my BuddyStudy studies.” or “BuddyStudy에서 내 학습 목록을 보여줘.”
+
+## Direct Codex setup
 
 The remote server name is `io.github.ghkdqhrbals/buddystudy`. The Codex connection name is `buddystudy`. Its Streamable HTTP URL is `https://api.ghkdqhrbals.org/api/v1/mcp?catalog=0.3`. Sign-in and consent take place in the browser. A read-only study listing uses `learning:read`. Saving Q&A also requires `learning:write`. Connection renewal uses `offline_access`. Profile and deletion permissions are separate.
 
