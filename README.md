@@ -1,5 +1,7 @@
 # BuddyStudy
 
+[버디스터디 공식 홈페이지](https://ghkdqhrbals.github.io/buddy-studdy/) · [App Store](https://apps.apple.com/kr/app/buddystudy/id6774108938)
+
 BuddyStudy is a free AI tutor for iPhone. It asks short study questions, preserves answer drafts, grades responses with OpenAI, and turns records into topic-level statistics.
 
 The macOS menu bar target remains in the repository, but public release work is currently paused for macOS. The active release target is the iOS app, distributed through App Store Connect.

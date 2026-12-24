@@ -29,6 +29,9 @@ nav { display: flex; justify-content: flex-end; gap: 12px; color: var(--muted); 
 nav strong { color: var(--fg); }
 header { padding: 72px 0 42px; }
 .brand { margin-bottom: 34px; color: var(--muted); font-size: 14px; font-weight: 700; }
+.app-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; font-size: 18px; color: var(--fg); }
+.app-brand + h1 { letter-spacing: -.045em; line-height: 1.15; }
+.app-brand ~ .lead { word-break: keep-all; text-wrap: pretty; }
 h1 { margin: 0; max-width: 680px; font-size: clamp(42px, 8vw, 72px); line-height: 1.02; }
 .lead { max-width: 640px; margin: 22px 0 0; color: var(--muted); font-size: 20px; }
 .meta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; color: var(--muted); font-size: 13px; }
