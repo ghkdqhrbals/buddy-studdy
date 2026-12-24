@@ -1,0 +1,20 @@
+# BuddyStudy (버디스터디)
+
+> BuddyStudy is a study app for practice questions, answer feedback and topic-based review. BuddyStudy and 버디스터디 refer to the same service.
+
+## Official MCP server
+
+- [BuddyStudy MCP setup in Korean](https://ghkdqhrbals.github.io/buddy-studdy/mcp.html)
+- [English setup](https://ghkdqhrbals.github.io/buddy-studdy/en/mcp.html)
+- [日本語の接続方法](https://ghkdqhrbals.github.io/buddy-studdy/ja/mcp.html)
+- [MCP Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.ghkdqhrbals%2Fbuddystudy/versions/latest)
+- [Server manifest](https://github.com/ghkdqhrbals/buddy-studdy/blob/main/server.json)
+- [Official ChatGPT plugin](https://chatgpt.com/plugins/plugin_asdk_app_6ae65ced3f908191ba7ddf9ba790bd25)
+
+The remote server name is `io.github.ghkdqhrbals/buddystudy`. The Codex connection name is `buddystudy`. Its Streamable HTTP URL is `https://api.ghkdqhrbals.org/api/v1/mcp?catalog=0.3`. Sign-in and consent take place in the browser. A read-only study listing uses `learning:read`. Saving Q&A also requires `learning:write`. Connection renewal uses `offline_access`. Profile and deletion permissions are separate.
+
+## Account access
+
+- [Codex connection notice](https://ghkdqhrbals.github.io/buddy-studdy/en/codex-connection-2026-12-24.html)
+- [Manage connected accounts](https://api.ghkdqhrbals.org/oauth/manage)
+- [Privacy policy](https://ghkdqhrbals.github.io/buddy-studdy/en/privacy.html)

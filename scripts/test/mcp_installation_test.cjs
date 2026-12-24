@@ -70,3 +70,15 @@ for (const lang of ['ko', 'en', 'ja']) {
     } finally { await context.close(); }
   });
 }
+
+test('the site index and machine-readable guide resolve the same public installation', async () => {
+  const sitemap = await readFile(resolve(root, 'sitemap.xml'), 'utf8');
+  const guide = await readFile(resolve(root, 'llms.txt'), 'utf8');
+  for (const value of ['버디스터디', 'BuddyStudy', plugin, manifest.name, manifest.remotes[0].url])
+    assert.ok(guide.includes(value), value);
+  for (const prefix of ['', 'en/', 'ja/']) {
+    const address = new URL(prefix + 'mcp.html', manifest.websiteUrl).href;
+    assert.ok(guide.includes(address));
+    assert.ok(sitemap.includes('<loc>' + address + '</loc>'));
+  }
+});
