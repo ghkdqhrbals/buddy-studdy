@@ -4,6 +4,25 @@ BuddyStudy is a free AI tutor for iPhone. It asks short study questions, preserv
 
 The macOS menu bar target remains in the repository, but public release work is currently paused for macOS. The active release target is the iOS app, distributed through App Store Connect.
 
+## BuddyStudy MCP · 버디스터디 공식 MCP 서버
+
+[설치 안내](https://ghkdqhrbals.github.io/buddy-studdy/mcp.html) · [English](https://ghkdqhrbals.github.io/buddy-studdy/en/mcp.html) · [日本語](https://ghkdqhrbals.github.io/buddy-studdy/ja/mcp.html) · [Official ChatGPT plugin](https://chatgpt.com/plugins/plugin_asdk_app_6ae65ced3f908191ba7ddf9ba790bd25)
+
+> 버디스터디 공식 MCP 서버 `https://api.ghkdqhrbals.org/api/v1/mcp?catalog=0.3`를 Codex에 연결해줘. 학습 조회와 저장, 연결 유지 권한만 요청해줘.
+
+The official [registry manifest](server.json) is `io.github.ghkdqhrbals/buddystudy`.
+For a direct Streamable HTTP connection, use a current Codex CLI and review
+the requested access in the browser. Sign in with the same account as the app.
+
+```sh
+codex mcp add buddystudy --url 'https://api.ghkdqhrbals.org/api/v1/mcp?catalog=0.3'
+```
+
+To reauthorize with learning read/write and refresh access, use
+`codex mcp login buddystudy --scopes learning:read,learning:write,offline_access`.
+Start a new session and ask for your list of studies. In the plugin directory,
+search for **BuddyStudy** by **GYUMIN HWANGBO**.
+
 ## Why
 
 AI is more useful when you know the subject yourself. Better knowledge leads to sharper questions, better judgment, and better output.

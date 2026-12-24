@@ -1,0 +1,54 @@
+name: Publish BuddyStudy MCP Registry metadata
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Exact server.json version to publish"
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: buddystudy-mcp-registry
+  cancel-in-progress: false
+
+jobs:
+  publish_mcp_registry:
+    if: github.ref == 'refs/heads/main' && github.repository == 'ghkdqhrbals/buddy-studdy'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: server.json
+          sparse-checkout-cone-mode: false
+      - name: Check the exact public release
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          jq -e --arg version "$EXPECTED_VERSION" '
+            .version == $version and
+            .name == "io.github.ghkdqhrbals/buddystudy" and
+            .repository.url == "https://github.com/ghkdqhrbals/buddy-studdy" and
+            .remotes == [{"type":"streamable-http","url":"https://api.ghkdqhrbals.org/api/v1/mcp?catalog=0.3"}] and
+            (has("packages") | not)
+          ' server.json
+      - name: Verify publisher and publish with GitHub OIDC
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          archive=mcp-publisher_linux_amd64.tar.gz
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/modelcontextprotocol/registry/releases/download/v1.8.41/$archive" -o "$archive"
+          echo "19c312e8ca959461cdcd66dd64439a0cbfba0ba0ad546faf9ab2b69d66955821  $archive" | sha256sum --check -
+          tar xzf "$archive" mcp-publisher
+          ./mcp-publisher validate "$GITHUB_WORKSPACE/server.json"
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish --skip-existing "$GITHUB_WORKSPACE/server.json"

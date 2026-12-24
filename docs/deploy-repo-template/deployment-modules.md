@@ -7,6 +7,7 @@ one workflow run just because they share a host.
 
 | Module | Workflow | Trigger | Runner | Owns |
 | --- | --- | --- | --- | --- |
+| MCP Registry | `Publish BuddyStudy MCP Registry metadata` | manual on application main | GitHub-hosted | Public server.json metadata only |
 | Backend API | `Deploy BuddyStudy Backend` | `backend-image-published`, manual | EC2 self-hosted | Docker Swarm backend service rollout, backend env including MCP and Voice Tutor runtime settings, fixed backend nginx route, standard application/runtime metrics, backend-log multiline collection |
 | Translation server | `Deploy BuddyStudy Translation Server` | manual | EC2 self-hosted | Internal LibreTranslate runtime and persisted `ko`, `en`, `ja` model cache |
 | Backend network | `Configure BuddyStudy Backend Network` | manual | EC2 self-hosted | Redis administrator ingress on the backend security group |
@@ -849,3 +850,15 @@ repository keeps its existing App Store Connect key and dispatch token.
 Copy the receiver workflow and matching scripts and tests together. Run
 `python3 -B -m unittest discover -s docs/deploy-repo-template/tests -p test_notify_ios_release.py`
 and `ruby scripts/test/ios_store_release_test.rb` before changing the contract.
+
+## MCP Registry
+
+The application repository owns `.github/workflows/publish-mcp-registry.yml`.
+Its copy here documents the module boundary. Keep the workflow in the application
+repository because GitHub OIDC attests the publisher namespace and repository.
+Use a new metadata version for a changed release. Verify the deployed MCP endpoint
+and login manually before dispatch. Run
+`gh workflow run publish-mcp-registry.yml --ref main -f version="$(jq -r .version server.json)"`.
+Only identical active releases can be retried at the same version. Check the exact
+name and remote URL in the public registry after publication. This workflow does
+not start a backend rollout or publish an OpenAI plugin.
