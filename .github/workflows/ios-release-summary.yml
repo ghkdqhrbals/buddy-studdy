@@ -1,0 +1,81 @@
+name: Announce iOS App Store Release
+run-name: iOS ${{ inputs.version }} · ${{ inputs.publish && 'announce to Slack' || 'preview' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Published iOS version in the Korean App Store, for example 1.3.2"
+        required: true
+        type: string
+      publish:
+        description: "Send once to #dev. Leave off for a preview."
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  resolve_ios_release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Read the build selected for the released App Store version
+        id: store
+        env:
+          APPSTORE_CONNECT_KEY_ID: ${{ secrets.APPSTORE_CONNECT_KEY_ID }}
+          APPSTORE_CONNECT_ISSUER_ID: ${{ secrets.APPSTORE_CONNECT_ISSUER_ID }}
+          APPSTORE_CONNECT_PRIVATE_KEY_BASE64: ${{ secrets.APPSTORE_CONNECT_PRIVATE_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export APPSTORE_CONNECT_PRIVATE_KEY_PATH="$RUNNER_TEMP/ios-release-key.p8"
+          trap 'rm -f "$APPSTORE_CONNECT_PRIVATE_KEY_PATH"' EXIT
+          printf '%s' "$APPSTORE_CONNECT_PRIVATE_KEY_BASE64" | base64 --decode > "$APPSTORE_CONNECT_PRIVATE_KEY_PATH"
+          build="$(ruby scripts/ios-store-release.rb)"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+      - name: Match the original iOS upload run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ steps.store.outputs.build }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs?per_page=100" |
+            jq -ec --arg repo "$GITHUB_REPOSITORY" --arg build "$BUILD" '
+              [.workflow_runs[] | select((.run_number | tostring) == $build
+                and .head_repository.full_name == $repo and .status == "completed")]
+              | if length == 1 then .[0] else error("No matching iOS build run") end')"
+          id="$(jq -r .id <<< "$run")"
+          sha="$(jq -r .head_sha <<< "$run")"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" |
+            jq -e 'any(.jobs[]; .name == "Upload iOS IPA to TestFlight" and .conclusion == "success")' >/dev/null
+          jq -n --arg version "$RELEASE_VERSION" --arg build "$BUILD" --arg repo "$GITHUB_REPOSITORY" \
+            --arg id "$id" --arg sha "$sha" --argjson publish "$PUBLISH" '{
+              event_type: "deployment-status-updated",
+              client_payload: {
+                module: "ios", phase: "released", publish: $publish,
+                release: {version: $version, build: $build},
+                source: {repo: $repo, sha: $sha, run_id: $id}
+              }
+            }' > "$RUNNER_TEMP/ios-notice.json"
+          echo "Verified iOS $RELEASE_VERSION ($BUILD) · [original build](https://github.com/$GITHUB_REPOSITORY/actions/runs/$id)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Dispatch verified release to the private Slack receiver
+        env:
+          GH_TOKEN: ${{ secrets.DEPLOY_REPO_DISPATCH_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh api --method POST repos/ghkdqhrbals/personal-deploy/dispatches --input "$RUNNER_TEMP/ios-notice.json"
+          echo "[Preview or delivery result](https://github.com/ghkdqhrbals/personal-deploy/actions/workflows/notify-deployment-status.yml)" >> "$GITHUB_STEP_SUMMARY"

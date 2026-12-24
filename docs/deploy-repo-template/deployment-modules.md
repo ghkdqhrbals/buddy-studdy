@@ -14,6 +14,7 @@ one workflow run just because they share a host.
 | Flyway V32 recovery | `Repair BuddyStudy Backend Flyway V32` | manual, one-time | EC2 self-hosted | Guarded removal of only the failed V32 history row and V32 partial check constraints |
 | Backend administrator recovery | `Reset BuddyStudy Backend Administrator` | manual, one-time | EC2 self-hosted | Activate only the fixed `admin` monitoring operator and replace its BCrypt password hash |
 | iOS TestFlight | `Release iOS App` | `v*`, manual | GitHub-hosted macOS | Release planning, signed IPA build, artifact retention, TestFlight upload, and guarded internal-only AdMob test distribution as separate jobs |
+| iOS public release announcement | `Announce iOS App Store Release` and `Notify BuddyStudy Deployment Status` | manual, repository dispatch | GitHub-hosted Ubuntu | Verify the released build and Korean storefront, send to Slack and record delivery |
 | Monitoring receiver | `Deploy BuddyStudy Monitoring on MacBook Air` | manual | MacBook Air self-hosted | API Logs, API Performance, TestZone UI, deployment history, Grafana, Loki, ERROR-log Slack alerting, monitoring auth and access audit, and the backend/FRC maintenance operator UI |
 | Redis Stream operations | `Deploy RedisStreamScope on MacBook Air` | manual | MacBook Air self-hosted | RedisStreamScope runtime, persisted SQLite/config volume, production Redis connection, and attachment to the existing monitoring gateway |
 | Monitoring routing | `Deploy BuddyStudy Monitoring Routes on MacBook Air` | manual | MacBook Air self-hosted | Routingflare routes for the monitoring UI, Grafana, and RedisStreamScope |
@@ -624,17 +625,8 @@ deployment.
   waiter reaches `rollout-completed`; intermediate submission states must not
   be presented as completion.
   `SLACK_WEBHOOK_URL` remains only a migration fallback.
-- iOS release notifications are sent through
-  `Notify BuddyStudy Deployment Status` in the private deploy repository, so
-  Slack credentials remain centralized. The channel receives one compact
-  attachment with a colored left bar and the iOS release summary. A separate
-  monitor follows the source workflow and posts four short, numbered IPA build,
-  archive, and TestFlight progress replies in that message's thread. The parent
-  keeps only the release, targets, source commit, and GitHub Actions link. A
-  successful upload means App Store Connect accepted the binary; Apple
-  processing continues asynchronously. `DEPLOY_SLACK_BOT_TOKEN` with `chat:write` and
-  `DEPLOY_SLACK_CHANNEL_ID` enable thread replies. When either is absent, the
-  incoming webhook posts only the compact parent summary.
+- [iOS release notifications](#ios-release-notifications) use the private
+  deployment repository for Slack delivery and release history.
 - The backend deploy temporarily retains the `buddystudy-profile-photos`
   volume for legacy-file cleanup. New profile-photo uploads are disabled;
   saving a pixel avatar or deleting an account removes the user's legacy file.
@@ -818,3 +810,42 @@ ChatGPT OAuth activation is backend-only. The deploy workflow passes
 callback allowlist to the runtime. Production repository variables enable both
 flags; no monitoring module or runtime smoke gate is added. New deployments apply
 `V125__mcp_oauth_grants.sql` after the existing V124 migration.
+
+## iOS release notifications
+
+1. **Release plan.** With `publish_status` enabled, `Release iOS App` sends
+   the plan through `reusable-deployment-status.yml`. The optional
+   `slack_notes_ko` input accepts a short list of changes. If blank, the
+   receiver reads only `ko.whatsNew` from the release commit's
+   `app-store/metadata/version-localizations.json` when the project version
+   matches. Keep that copy current for every version. Missing or mismatched
+   metadata leaves a link to the source. TestFlight and review notes are
+   never used as public copy.
+2. **Build.** The private `Notify BuddyStudy Deployment Status` workflow
+   posts the plan in #dev. It watches the original Actions run and adds IPA,
+   archive, TestFlight and failure updates in the same thread. App Store
+   Connect acceptance of a binary does not imply public availability.
+   `publish_status=false` suppresses these automatic updates.
+3. **Public release.** Run
+   [Announce iOS App Store Release](https://github.com/ghkdqhrbals/buddy-studdy/actions/workflows/ios-release-summary.yml)
+   on main with the marketing version. A preview is the default. Turn on
+   `publish` for explicit delivery. The app repository verifies the selected
+   build on the released iOS version through App Store Connect and matches
+   its original TestFlight upload by run number. It passes only release
+   identifiers to the private receiver. Check the receiver run for the
+   preview or final delivery result. The receiver requires a matching Korean
+   App Store listing and release date and uses its public notes. If the
+   storefront has not caught up yet, retry after the update appears.
+4. **History.** Only the private receiver's announcement job has repository
+   contents write permission. It creates `ios/<version>.json` on the private
+   `ios-release-history` branch before sending. The version file acts as an
+   atomic reservation. A confirmed response records the Slack timestamp.
+   Never retry a reserved release until the channel has been checked.
+   Existing historical or sent receipts suppress repeat posts.
+
+The private repository owns `DEPLOY_SLACK_BOT_TOKEN` (write-only),
+`DEPLOY_SLACK_CHANNEL_ID` and the plan-only webhook fallback. The app
+repository keeps its existing App Store Connect key and dispatch token.
+Copy the receiver workflow and matching scripts and tests together. Run
+`python3 -B -m unittest discover -s docs/deploy-repo-template/tests -p test_notify_ios_release.py`
+and `ruby scripts/test/ios_store_release_test.rb` before changing the contract.

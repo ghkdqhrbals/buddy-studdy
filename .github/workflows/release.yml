@@ -25,6 +25,11 @@ on:
         required: true
         default: false
         type: boolean
+      slack_notes_ko:
+        description: "Optional Korean changes for #dev. Leave blank to use this commit's Korean App Store notes."
+        type: string
+        required: false
+        default: ""
       publish_status:
         description: "Publish release status to personal-deploy and Slack."
         required: true
@@ -176,6 +181,7 @@ jobs:
     with:
       module: ios
       phase: planned
+      release_notes_ko: ${{ inputs.slack_notes_ko || '' }}
       status: planned
       environment: production
       release_version: ${{ needs.plan_ios_release.outputs.release_version }}

@@ -18,6 +18,10 @@ on:
       release_version:
         required: true
         type: string
+      release_notes_ko:
+        required: false
+        default: ""
+        type: string
       release_build_number:
         required: true
         type: string
@@ -60,6 +64,7 @@ jobs:
           DEPLOY_STATUS: ${{ inputs.status }}
           DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
           RELEASE_VERSION: ${{ inputs.release_version }}
+          RELEASE_NOTES_KO: ${{ inputs.release_notes_ko }}
           RELEASE_BUILD_NUMBER: ${{ inputs.release_build_number }}
           DEPLOYMENT_TARGETS: ${{ inputs.deployment_targets }}
           UPLOAD_ENABLED: ${{ inputs.upload_enabled }}
@@ -89,6 +94,7 @@ jobs:
               --arg status "${DEPLOY_STATUS}" \
               --arg environment "${DEPLOY_ENVIRONMENT}" \
               --arg version "${RELEASE_VERSION}" \
+              --arg notes_ko "${RELEASE_NOTES_KO:0:2000}" \
               --arg build "${RELEASE_BUILD_NUMBER}" \
               --arg targets "${DEPLOYMENT_TARGETS}" \
               --arg upload_enabled "${UPLOAD_ENABLED}" \
@@ -112,6 +118,7 @@ jobs:
                   release: {
                     version: $version,
                     build: $build,
+                    notes_ko: $notes_ko,
                     upload_enabled: $upload_enabled
                   },
                   results: {

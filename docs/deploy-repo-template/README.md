@@ -25,10 +25,12 @@ Current workflow templates:
   partially applied V32 migration.
 - `configure-backend-network.yml`: Redis administrator ingress on the backend
   EC2 security group.
-- `notify-deployment-status.yml`: centralized Slack status receiver for
-  one compact iOS release summary and concise threaded progress replies. Set
-  `DEPLOY_SLACK_BOT_TOKEN` and `DEPLOY_SLACK_CHANNEL_ID`; the incoming webhook
-  remains a parent-summary fallback.
+- `notify-deployment-status.yml` and `scripts/notify_ios_release.py` deliver
+  iOS changes to #dev, keep TestFlight progress in a thread and verify public
+  releases. Set `DEPLOY_SLACK_BOT_TOKEN` and `DEPLOY_SLACK_CHANNEL_ID` in the
+  private repository. Only release plans have an incoming webhook fallback.
+  Keep the private `ios-release-history` branch for per-version receipts.
+  See [iOS release notifications](deployment-modules.md#ios-release-notifications).
 - `deploy-macbookair-monitoring.yml`: API Logs dashboard, Grafana, and Loki on
   MacBook Air.
 - `deploy-macbookair-redisstreamscope.yml`: Redis Streams operations console

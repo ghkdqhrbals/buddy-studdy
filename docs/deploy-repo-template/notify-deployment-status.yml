@@ -1,4 +1,5 @@
 name: Notify BuddyStudy Deployment Status
+run-name: iOS ${{ github.event.client_payload.release.version }} · ${{ github.event.client_payload.phase }} · ${{ github.event.client_payload.phase == 'released' && github.event.client_payload.publish != true && 'preview' || 'Slack' }}
 
 on:
   repository_dispatch:
@@ -19,6 +20,8 @@ jobs:
       DEPLOY_SLACK_CHANNEL_ID: ${{ vars.DEPLOY_SLACK_CHANNEL_ID }}
       DEPLOY_SLACK_WEBHOOK_URL: ${{ secrets.DEPLOY_SLACK_WEBHOOK_URL }}
       LEGACY_SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+      PREVIEW_ONLY: ${{ github.event.client_payload.preview_only == true }}
+      RELEASE_NOTES_KO: ${{ github.event.client_payload.release.notes_ko }}
       RELEASE_VERSION: ${{ github.event.client_payload.release.version }}
       RELEASE_BUILD_NUMBER: ${{ github.event.client_payload.release.build }}
       DEPLOYMENT_TARGETS: ${{ github.event.client_payload.targets }}
@@ -31,6 +34,56 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Post summary and monitor deployment thread
+        run: python3 scripts/notify_ios_release.py
+
+  announce_ios_release:
+    name: Verify Korean storefront and record public release
+    if: github.event.client_payload.module == 'ios' && github.event.client_payload.phase == 'released'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: ios-store-${{ github.event.client_payload.release.version }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check bot connection during preview without posting
+        if: github.event.client_payload.publish != true
+        env:
+          DEPLOY_SLACK_BOT_TOKEN: ${{ secrets.DEPLOY_SLACK_BOT_TOKEN }}
+          DEPLOY_SLACK_CHANNEL_ID: ${{ vars.DEPLOY_SLACK_CHANNEL_ID }}
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.request
+          token = os.environ["DEPLOY_SLACK_BOT_TOKEN"]
+          if not token or not os.environ["DEPLOY_SLACK_CHANNEL_ID"]:
+              raise SystemExit("Missing deployment bot or channel")
+          request = urllib.request.Request("https://slack.com/api/auth.test", method="POST",
+              headers={"Authorization": "Bearer " + token})
+          with urllib.request.urlopen(request, timeout=15) as response:
+              result = json.load(response)
+          if not result.get("ok"):
+              raise SystemExit("Slack bot authentication failed: " + result.get("error", "unknown"))
+          print("Deployment bot authenticated. No post sent.")
+          PY
+
+      - name: Verify release and post once
+        env:
+          RELEASE_PHASE: released
+          PREVIEW_ONLY: ${{ github.event.client_payload.publish != true }}
+          GH_TOKEN: ${{ github.event.client_payload.publish == true && github.token || '' }}
+          DEPLOY_SLACK_BOT_TOKEN: ${{ github.event.client_payload.publish == true && secrets.DEPLOY_SLACK_BOT_TOKEN || '' }}
+          DEPLOY_SLACK_CHANNEL_ID: ${{ vars.DEPLOY_SLACK_CHANNEL_ID }}
+          RELEASE_VERSION: ${{ github.event.client_payload.release.version }}
+          RELEASE_BUILD_NUMBER: ${{ github.event.client_payload.release.build }}
+          SOURCE_REPOSITORY: ${{ github.event.client_payload.source.repo }}
+          SOURCE_SHA: ${{ github.event.client_payload.source.sha }}
+          SOURCE_RUN_ID: ${{ github.event.client_payload.source.run_id }}
         run: python3 scripts/notify_ios_release.py
