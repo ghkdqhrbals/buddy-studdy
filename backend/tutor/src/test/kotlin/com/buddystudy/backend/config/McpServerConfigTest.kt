@@ -393,6 +393,59 @@ class McpServerConfigTest {
     }
 
     @Test
+    fun `discovery copy changes only descriptions in the current OAuth catalog`() {
+        val useCase = Proxy.newProxyInstance(
+            BuddyStudyMcpUseCase::class.java.classLoader, arrayOf(BuddyStudyMcpUseCase::class.java),
+        ) { _, method, _ -> error("Discovery must not call ${method.name}") } as BuddyStudyMcpUseCase
+        val port = BuddyStudyMcpAdapter(useCase, JsonMapperProvider.mapper)
+        val shared = port.tools().associateBy { it.tool().name() }
+        val fixture = fixture(port, config = McpServerConfig(true))
+        try {
+            fun discovery(suffix: String): Map<String, JsonNode> {
+                val body = fixture.client.post().uri(BuddyStudyMcpPort.ENDPOINT + suffix).mcpHeaders()
+                    .bodyValue("""{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}""")
+                    .exchange().expectStatus().isOk.expectBody(String::class.java).returnResult().responseBody!!
+                return JsonMapperProvider.mapper.readTree(body).path("result").path("tools")
+                    .associateBy { it.path("name").asText() }
+            }
+            val current = discovery("?catalog=0.3")
+            val legacy = discovery("")
+            assertThat(current.keys).hasSize(30).isEqualTo(BuddyStudyMcpAdapter.OAUTH_TOOL_SCOPES.keys)
+            assertThat(current.values.map { it.path("description").asText() }).doesNotHaveDuplicates()
+            current.forEach { (name, node) ->
+                val original = shared.getValue(name)
+                val described = McpCatalogDescriptions.describe(original)
+                assertThat(described.callHandler()).isSameAs(original.callHandler())
+                val description = node.path("description").asText()
+                assertThat(description).`as`(name).isNotBlank().isNotEqualTo(original.tool().description())
+                assertThat(description).isEqualTo(described.tool().description())
+                assertThat(description.length).isLessThanOrEqualTo(1024)
+                for (field in listOf("readOnlyHint", "destructiveHint", "openWorldHint")) {
+                    assertThat(node.path("annotations").path(field).isBoolean).`as`("$name.$field").isTrue()
+                }
+                if (name != BuddyStudyMcpAdapter.SIMILAR_TOPICS_TOOL) {
+                    val old = legacy.getValue(name)
+                    assertThat(old.path("description").asText()).isEqualTo(original.tool().description())
+                    assertThat(node.properties().filter { it.key != "description" }.toSet())
+                        .isEqualTo(old.properties().filter { it.key != "description" }.toSet())
+                }
+            }
+            fun copy(name: String) = current.getValue(name).path("description").asText()
+            assertThat(copy("request_question")).contains("면접", "list_pending_questions", "question quota", "get_question_process")
+            assertThat(copy("submit_answer")).contains("active", "drafts", "selected_option_id", "get_grading_process")
+            for (name in listOf("create_custom_question", "save_custom_records")) {
+                assertThat(copy(name)).contains("public by default", "question quota")
+            }
+            assertThat(copy("list_records")).contains("틀린 문제", "ungraded")
+            assertThat(copy("get_topic_stats")).contains("복습", "difficulty")
+            assertThat(copy("get_my_context")).contains("profile:read")
+            for (name in BuddyStudyMcpAdapter.OAUTH_DELETE_TOOLS) {
+                assertThat(copy(name)).contains("explicit confirmation", "confirm=true")
+            }
+        } finally { fixture.server.close() }
+    }
+
+    @Test
     fun `only the new catalog with a learning read grant can call similar topics`() {
         val calls = AtomicInteger()
         val useCase = Proxy.newProxyInstance(

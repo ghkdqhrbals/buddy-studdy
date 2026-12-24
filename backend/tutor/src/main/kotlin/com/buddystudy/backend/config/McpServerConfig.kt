@@ -118,7 +118,7 @@ class McpServerConfig(
     )))
         .jsonMapper(jsonMapper)
         .jsonSchemaValidator(McpJsonSchemaValidatorProvider.create())
-        .serverInfo("buddystudy-mcp", if (current) "0.3.0" else "0.1.0")
+        .serverInfo("buddystudy-mcp", if (current) "0.3.2" else "0.1.0")
         .instructions(if (current) SERVER_INSTRUCTIONS + "\n" + SIMILAR_TOPIC_INSTRUCTIONS else SERVER_INSTRUCTIONS)
         .requestTimeout(Duration.ofSeconds(properties.mcp.requestTimeoutSeconds.coerceIn(5, 120)))
         .capabilities(
@@ -131,7 +131,7 @@ class McpServerConfig(
             val name = it.tool().name()
             (current || name != BuddyStudyMcpAdapter.SIMILAR_TOPICS_TOOL) &&
                 (!oauthEnabled || name in BuddyStudyMcpAdapter.OAUTH_TOOL_SCOPES)
-        })
+        }.map { if (current) McpCatalogDescriptions.describe(it) else it })
         .resources(mcp.resources().filter { !oauthEnabled || it.resource().uri() in BuddyStudyMcpAdapter.OAUTH_READ_RESOURCES })
         .build()
 
