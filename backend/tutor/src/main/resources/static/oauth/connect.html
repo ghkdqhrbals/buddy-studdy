@@ -36,36 +36,36 @@
 </section>
 <section id="connection-entry" aria-labelledby="screen-title" hidden>
 <a class="primary entry-link" href="/oauth/manage" data-ko="연결된 앱 관리" data-en="Manage connected apps">연결된 앱 관리</a>
-<p class="hint" data-ko="기존 연결을 확인하거나 해제하는 페이지입니다. 새 ChatGPT 연결은 ChatGPT에서 시작해 주세요." data-en="View or disconnect existing apps. Start new ChatGPT connections from ChatGPT.">기존 연결을 확인하거나 해제하는 페이지입니다. 새 ChatGPT 연결은 ChatGPT에서 시작해 주세요.</p>
+<p class="hint" data-ko="기존 연결을 확인하거나 해제하는 페이지입니다. 새 연결은 ChatGPT나 Codex에서 시작해 주세요." data-en="View or disconnect existing apps. Start a new connection in ChatGPT or Codex.">기존 연결을 확인하거나 해제하는 페이지입니다. 새 연결은 ChatGPT나 Codex에서 시작해 주세요.</p>
 </section>
 <section id="terms" aria-labelledby="screen-title" hidden>
 <form id="terms-form" class="permission-card">
-<div class="permission-body"><p class="hint" data-ko="BuddyStudy 이용에 필요한 약관입니다. 각 문서를 확인하고 동의해 주세요. ChatGPT 연결 권한은 다음 화면에서 별도로 확인합니다." data-en="Review the required BuddyStudy terms and choose whether to agree. ChatGPT access is confirmed separately on the next screen.">BuddyStudy 이용에 필요한 약관입니다. 각 문서를 확인하고 동의해 주세요. ChatGPT 연결 권한은 다음 화면에서 별도로 확인합니다.</p><div id="terms-list"></div></div>
+<div class="permission-body"><p class="hint" data-ko="BuddyStudy 이용에 필요한 약관입니다. 각 문서를 확인하고 동의해 주세요. 앱 연결 권한은 다음 화면에서 별도로 확인합니다." data-en="Review the required BuddyStudy terms and choose whether to agree. Access is confirmed separately on the next screen.">BuddyStudy 이용에 필요한 약관입니다. 각 문서를 확인하고 동의해 주세요. 앱 연결 권한은 다음 화면에서 별도로 확인합니다.</p><div id="terms-list"></div></div>
 <div class="actions"><button id="terms-later" class="secondary" type="button" data-ko="나중에" data-en="Not now">나중에</button><button id="terms-agree" class="primary" type="submit" disabled data-ko="동의하고 계속" data-en="Agree and continue">동의하고 계속</button></div>
 </form></section>
 <section id="consent" aria-labelledby="screen-title" hidden>
 <div class="account"><span id="account-email"></span><button id="change-account" class="text-button" type="button" data-ko="계정 변경" data-en="Change account">계정 변경</button></div>
 <div class="permission-card">
 <div class="permission-body">
-<h2 data-ko="ChatGPT에 허용할 권한" data-en="Allow ChatGPT to">ChatGPT에 허용할 권한</h2>
+<h2 id="permission-title"></h2>
 <ul class="permissions">
 <li data-scope="profile:read" hidden><strong data-ko="프로필과 학습 배경" data-en="Profile and learning context">프로필과 학습 배경</strong><span data-ko="이름, 이메일, 소개, 아바타와 저장한 이력서·관심사" data-en="Name, email, bio, avatar, saved resume and interests">이름, 이메일, 소개, 아바타와 저장한 이력서·관심사</span></li>
 <li><strong data-ko="스터디" data-en="Studies and topics">스터디</strong><span data-ko="내가 저장한 스터디, 학습 주제와 트리" data-en="Your saved studies, topics and learning tree">내가 저장한 스터디, 학습 주제와 트리</span></li>
 <li><strong data-ko="학습 기록" data-en="Questions, answers and feedback">학습 기록</strong><span data-ko="질문과 힌트, 내 답변, 점수, 피드백과 해설" data-en="Questions, hints, your answers, scores, feedback and explanations">질문과 힌트, 내 답변, 점수, 피드백과 해설</span></li>
 <li><strong data-ko="통계" data-en="Topic statistics">통계</strong><span data-ko="주제별 점수, 학습 통계와 학습 추이" data-en="Scores, statistics and learning trends by topic">주제별 점수, 학습 통계와 학습 추이</span></li>
-<li data-scope="learning:write" hidden><strong data-ko="학습 진행" data-en="Study and practice">학습 진행</strong><span data-ko="스터디와 주제 생성, 질문 요청, 답변 제출과 채점" data-en="Create studies and topics, request questions, submit answers and receive grades">스터디와 주제 생성, 질문 요청, 답변 제출과 채점</span></li>
+<li data-scope="learning:write" hidden><strong data-ko="학습 진행" data-en="Study and practice">학습 진행</strong><span data-ko="스터디와 주제 생성, 질문 요청과 채점, 직접 작성한 문답 저장과 공개" data-en="Create studies and topics, request questions and grading, save and publish authored Q&A">스터디와 주제 생성, 질문 요청과 채점, 직접 작성한 문답 저장과 공개</span></li>
 <li data-scope="learning:delete" hidden><strong data-ko="삭제" data-en="Delete">삭제</strong><span data-ko="확인한 스터디와 학습 기록 삭제" data-en="Delete studies and learning records after confirmation">확인한 스터디와 학습 기록 삭제</span></li>
 </ul>
 <div class="consent-details">
 <p data-scope="learning:write" hidden data-ko="질문 생성과 채점에는 기존 계정의 이용 한도가 적용됩니다. 스터디 생성은 질문 한도를 사용하지 않습니다." data-en="Question generation and grading use your existing account limits. Creating studies does not consume question quota.">질문 생성과 채점에는 기존 계정의 이용 한도가 적용됩니다. 스터디 생성은 질문 한도를 사용하지 않습니다.</p>
-<p data-ko="조회한 내용은 OpenAI로 전달됩니다. 연결은 최대 30일간 유지되며 언제든 해제할 수 있습니다." data-en="Retrieved content is shared with OpenAI. The connection lasts up to 30 days and you can disconnect anytime.">조회한 내용은 OpenAI로 전달됩니다. 연결은 최대 30일간 유지되며 언제든 해제할 수 있습니다.</p>
+<p id="connection-duration"></p>
 </div>
 </div>
 <div class="actions"><button id="deny" class="secondary" type="button" data-ko="취소" data-en="Cancel">취소</button><button id="allow" class="primary" type="button" data-ko="연결 허용" data-en="Allow connection">연결 허용</button></div>
 </div>
 </section>
 <section id="connections" aria-labelledby="screen-title" hidden>
-<p class="hint" data-ko="연결을 해제하면 더 이상 내 기록을 조회할 수 없습니다. 이미 전달된 내용은 ChatGPT에서 별도로 관리하세요." data-en="Disconnecting stops future access. Manage content already shared with ChatGPT separately.">연결을 해제하면 더 이상 내 기록을 조회할 수 없습니다. 이미 전달된 내용은 ChatGPT에서 별도로 관리하세요.</p>
+<p class="hint" data-ko="연결을 해제하면 더 이상 내 기록을 조회할 수 없습니다. 이미 전달된 내용은 해당 앱에서 관리하세요." data-en="Disconnecting stops future access. Manage previously shared content in the connected app.">연결을 해제하면 더 이상 내 기록을 조회할 수 없습니다. 이미 전달된 내용은 해당 앱에서 관리하세요.</p>
 <div id="connection-list"></div><button id="review-terms" class="text-button back" type="button" data-ko="필수 약관 확인" data-en="Review required terms">필수 약관 확인</button>
 </section>
 <p id="message" role="status" aria-live="polite"></p>

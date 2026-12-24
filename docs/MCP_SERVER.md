@@ -24,7 +24,33 @@ The server is disabled by default in every profile with
 `MCP_SERVER_ENABLED=false`. Do not enable production until the privacy notice
 and the client authorization model described under Rollout are approved.
 
-## End-user ChatGPT OAuth mode
+## Codex and ChatGPT connections
+
+The current catalog uses `https://api.ghkdqhrbals.org/api/v1/mcp?catalog=0.3`.
+The legacy URL and OAuth resource remain `https://api.ghkdqhrbals.org/api/v1/mcp`.
+The query selects tools only. Both URLs require the same account authorization.
+
+- [Official BuddyStudy plugin](https://chatgpt.com/plugins/plugin_asdk_app_6ae65ced3f908191ba7ddf9ba790bd25)
+- [Codex setup and permission selection](https://ghkdqhrbals.github.io/buddy-studdy/mcp.html)
+- Registry name `io.github.ghkdqhrbals/buddystudy`. Plugin directory search, registry
+  discovery and the user's local MCP configuration are independent.
+
+Current Codex clients discover `client_id_metadata_document_supported`.
+We pre-register the public [Codex client](https://chatgpt.com/oauth/codex/client.json)
+and [ChatGPT client](https://chatgpt.com/oauth/client.json) metadata. Recheck
+these upstream documents before changing callback rules. No arbitrary client
+URL is fetched. No unauthenticated dynamic registration endpoint is exposed.
+
+The Codex native client can return only to `http://127.0.0.1:PORT/callback` or
+`http://localhost:PORT/callback` on a nonprivileged port. The selected URI,
+including the port, is bound to the grant. The ChatGPT metadata identity can
+only use the original stable HTTPS callback when configured. The existing
+provided client keeps its configured exact allowlist. S256 PKCE, the canonical
+resource, per-client redemption, refresh isolation and revocation apply to both.
+The browser obtains the client name and permissions from a cookie-bound session.
+The Codex disclosure version is `codex-learning-2026-12-24`.
+
+## End-user OAuth mode
 
 Set both `MCP_SERVER_ENABLED=true` and `MCP_OAUTH_ENABLED=true` to use the
 end-user connection. The portable plugin and exact ChatGPT registration settings
@@ -38,7 +64,7 @@ user account connection, not an administrator account integration.
   response type, resource, scopes, state and S256 PKCE challenge; issue a
   per-request HttpOnly Secure SameSite=Lax browser cookie.
 - `/oauth/connect.html`: KO/EN Apple, Google or email login for an existing ACTIVE
-  account, followed by required account terms and separate ChatGPT data consent.
+  account, followed by required account terms and separate consent for the requesting client.
   Email accounts can choose their password or an emailed code on the first screen.
   The hourly password failure limit is five per email address, shared across
   authorization requests. Successful password sign-ins do not spend this limit

@@ -25,7 +25,7 @@ interface McpOAuthWebPort {
     suspend fun start(parameters: Map<String, String>, remoteAddress: String): McpOAuthStart
     suspend fun restart(id: String, secret: String, remoteAddress: String): McpOAuthStart
     suspend fun manage(remoteAddress: String): McpOAuthStart
-    suspend fun browserScopes(id: String, secret: String): Set<String>
+    suspend fun browserSession(id: String, secret: String): McpOAuthBrowserSession
     suspend fun browserConnections(id: String, secret: String): List<McpOAuthConnection>
     suspend fun browserDisconnect(id: String, secret: String, connectionId: String)
     suspend fun sendCode(id: String, secret: String, email: String, remoteAddress: String): Boolean
@@ -49,7 +49,7 @@ class McpOAuthWebAdapter(private val oauth: McpOAuthUseCase) : McpOAuthWebPort {
         parameters["response_type"].orEmpty(), parameters["code_challenge_method"].orEmpty(), remoteAddress))
     override suspend fun restart(id: String, secret: String, remoteAddress: String) = oauth.restart(id, secret, remoteAddress)
     override suspend fun manage(remoteAddress: String) = oauth.startManagement(remoteAddress)
-    override suspend fun browserScopes(id: String, secret: String) = oauth.browserScopes(id, secret)
+    override suspend fun browserSession(id: String, secret: String) = oauth.browserSession(id, secret)
     override suspend fun browserConnections(id: String, secret: String) = oauth.browserConnections(id, secret)
     override suspend fun browserDisconnect(id: String, secret: String, connectionId: String) = oauth.browserDisconnect(id, secret, connectionId)
     override suspend fun sendCode(id: String, secret: String, email: String, remoteAddress: String) = oauth.sendCode(id, secret, email, remoteAddress)
@@ -108,6 +108,7 @@ class McpOAuthController(
         "token_endpoint_auth_methods_supported" to listOf("none"), "revocation_endpoint_auth_methods_supported" to listOf("none"),
         "code_challenge_methods_supported" to listOf("S256"),
         "authorization_response_iss_parameter_supported" to true,
+        "client_id_metadata_document_supported" to true,
         "scopes_supported" to listOf("learning:read", "learning:write", "learning:delete", "profile:read", "offline_access"))
 
     @GetMapping("/oauth/authorize")
@@ -126,7 +127,7 @@ class McpOAuthController(
     }
     @PostMapping("/oauth/session")
     suspend fun session(@RequestBody body: BrowserInput, exchange: ServerWebExchange) =
-        mapOf("scopes" to oauth.browserScopes(body.id, browserSecret(body.id, exchange)))
+        oauth.browserSession(body.id, browserSecret(body.id, exchange))
 
     @PostMapping("/oauth/connections")
     suspend fun browserConnections(@RequestBody body: BrowserInput, exchange: ServerWebExchange) =

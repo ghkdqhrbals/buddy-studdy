@@ -48,7 +48,8 @@ data class McpOAuthTokens(
     val scope: String = "learning:read offline_access",
 )
 data class McpOAuthResult(val tokens: McpOAuthTokens? = null, val error: String? = null)
-data class McpOAuthConnection(val id: String, val clientId: String, val expiresAt: Instant?)
+data class McpOAuthConnection(val id: String, val clientId: String, val expiresAt: Instant?, val clientName: String)
+data class McpOAuthBrowserSession(val scopes: Set<String>, val clientName: String)
 
 data class McpEmailCredential(val userId: Long, val passwordHash: String)
 
@@ -62,7 +63,7 @@ interface McpOAuthUseCase {
     suspend fun start(request: McpOAuthRequest): McpOAuthStart
     suspend fun restart(id: String, browserSecret: String, remoteAddress: String): McpOAuthStart
     suspend fun startManagement(remoteAddress: String): McpOAuthStart
-    suspend fun browserScopes(id: String, browserSecret: String): Set<String>
+    suspend fun browserSession(id: String, browserSecret: String): McpOAuthBrowserSession
     suspend fun browserConnections(id: String, browserSecret: String): List<McpOAuthConnection>
     suspend fun browserDisconnect(id: String, browserSecret: String, connectionId: String)
     suspend fun sendCode(id: String, browserSecret: String, email: String, remoteAddress: String): Boolean

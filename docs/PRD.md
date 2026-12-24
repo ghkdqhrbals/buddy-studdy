@@ -25,7 +25,13 @@ BuddyStudy is a quiet AI tutor for people who use AI heavily but still want to k
 - A user-started Buddy voice conversation call continues when the user opens another app or locks the device. Explicit end, leaving the call screen, account changes, actual audio interruptions, terminal connection failures, and the server quota deadline retain their normal termination behavior.
 - macOS DMG/Sparkle release is on hold until the macOS sync/update experience is revisited.
 
-## Optional ChatGPT Account Connection
+## Optional ChatGPT and Codex Account Connections
+
+A user can also connect the official remote MCP server in Codex. The browser
+shows Codex and the requested access before authorization and returns to the
+same device. A read/write learning connection can omit profile and deletion
+access. Connection management distinguishes Codex from ChatGPT.
+
 
 Registered users can connect BuddyStudy to ChatGPT through a learning MCP plugin.
 The browser authenticates an existing account with Apple or Google, an emailed
@@ -47,7 +53,7 @@ plugin publication are separate rollout steps.
 Password and emailed-code sign-in are separate first-screen choices. Missing,
 malformed or expired connection requests show restart instructions instead of an
 unusable login form. Standalone connection management remains available at
-`/oauth/manage`; it cannot create a ChatGPT connection without a host request.
+`/oauth/manage`; it cannot create a connection without a host request.
 
 ## Core User Flows
 

@@ -170,8 +170,8 @@ class McpOAuthServiceTest {
     fun `management consent grants exact requested scopes and refresh cannot widen old consent`(): Unit = runBlocking {
         val scopes = "learning:read learning:write learning:delete offline_access"
         val start = service.start(request().copy(scope = scopes))
-        assertThat(service.browserScopes(start.id, start.browserSecret)).containsExactlyInAnyOrderElementsOf(scopes.split(' '))
-        assertThat(runCatching { service.browserScopes(start.id, "wrong") }.isFailure).isTrue()
+        assertThat(service.browserSession(start.id, start.browserSecret).scopes).containsExactlyInAnyOrderElementsOf(scopes.split(' '))
+        assertThat(runCatching { service.browserSession(start.id, "wrong") }.isFailure).isTrue()
         service.sendCode(start.id, start.browserSecret, "user@example.com", "ip")
         service.verifyCode(start.id, start.browserSecret, sentCode)
         val code = query(service.consent(start.id, start.browserSecret, true))["code"]!!
@@ -355,6 +355,71 @@ class McpOAuthServiceTest {
         assertThat(store.rows[next.id]!!.challenge).isEqualTo(request().challenge)
         assertThat(store.rows[next.id]!!.state).isEqualTo(request().state)
         assertThat(runCatching { service.consent(next.id, next.browserSecret, true) }.isFailure).isTrue()
+    }
+
+    @Test
+    fun `Codex metadata client keeps its own callback identity permissions refresh and revocation`(): Unit = runBlocking {
+        val codex = "https://chatgpt.com/oauth/codex/client.json"
+        val callback = "http://127.0.0.1:53473/callback"
+        val scopes = "learning:read learning:write offline_access"
+        val first = service.start(request().copy(clientId = codex, redirectUri = callback, scope = scopes))
+        val start = service.restart(first.id, first.browserSecret, "ip")
+        val session = service.browserSession(start.id, start.browserSecret)
+        assertThat(session.clientName).isEqualTo("Codex")
+        assertThat(session.scopes).containsExactlyInAnyOrderElementsOf(scopes.split(' '))
+        check(service.passwordLogin(start.id, start.browserSecret, "user@example.com", "fixture-password", "ip"))
+        val destination = service.consent(start.id, start.browserSecret, true)
+        assertThat(destination.substringBefore('?')).isEqualTo(callback)
+        assertThat(query(destination)).containsEntry("iss", issuer).containsEntry("state", request().state)
+        assertThat(store.rows[start.id]!!.consentVersion).isEqualTo("codex-learning-2026-12-24")
+        val code = query(destination).getValue("code")
+        val redemption = exchange(code) + mapOf("client_id" to codex, "redirect_uri" to callback)
+        for (change in listOf(
+            "client_id" to "client", "client_id" to McpOAuthClients.CHATGPT,
+            "redirect_uri" to "http://127.0.0.1:53474/callback",
+            "code_verifier" to "a".repeat(43), "resource" to "https://other.example/mcp"
+        )) assertThat(service.token(redemption + change).tokens).isNull()
+        val tokens = service.token(redemption).tokens!!
+        assertThat(service.token(redemption).tokens).isNull()
+        assertThat(service.authenticate(tokens.access_token)!!.oauthScopes).containsExactlyInAnyOrderElementsOf(session.scopes)
+        val connection = service.connections(7).single()
+        assertThat(connection.clientName).isEqualTo("Codex")
+        assertThat(connection.clientId).isEqualTo(codex)
+        val refresh = mapOf("client_id" to codex, "refresh_token" to tokens.refresh_token!!,
+            "resource" to service.resource, "grant_type" to "refresh_token")
+        assertThat(service.token(refresh + ("client_id" to "client")).tokens).isNull()
+        assertThat(service.token(refresh + ("scope" to "$scopes learning:delete")).tokens).isNull()
+        val replacement = service.token(refresh).tokens!!
+        assertThat(service.authenticate(tokens.access_token)).isNull()
+        service.revoke(replacement.access_token, "client")
+        assertThat(service.authenticate(replacement.access_token)).isNotNull()
+        service.revoke(replacement.access_token, codex)
+        assertThat(service.authenticate(replacement.access_token)).isNull()
+    }
+
+    @Test
+    fun `only pinned public clients may use their own exact callbacks`(): Unit = runBlocking {
+        val codex = McpOAuthClients.CODEX
+        val callback = "http://127.0.0.1:54218/callback"
+        for (bad in listOf(redirect, "http://localhost/callback", "http://127.0.0.1:0/callback",
+            "http://localhost:80/callback", "http://127.0.0.1:65536/callback", "http://localhost:05432/callback",
+            "https://localhost:1234/callback", "http://localhost.example:1234/callback",
+            "http://127.0.0.1@other.example:4321/callback", "http://127.0.0.2:5432/callback",
+            "http://localhost:2222/other", "$callback?x=1", "$callback#fragment", "$callback/")) {
+            assertThat(runCatching { service.start(request().copy(clientId = codex, redirectUri = bad)) }.isFailure).isTrue()
+        }
+        for (wrong in listOf("client", McpOAuthClients.CHATGPT, "$codex?client=1", "https://other.example/client.json"))
+            assertThat(runCatching { service.start(request().copy(clientId = wrong, redirectUri = callback)) }.isFailure).isTrue()
+        assertThat(store.rows).isEmpty()
+        val web = service.start(request().copy(clientId = McpOAuthClients.CHATGPT))
+        assertThat(service.browserSession(web.id, web.browserSecret).clientName).isEqualTo("ChatGPT")
+        val local = service.start(request().copy(clientId = codex, redirectUri = "http://localhost:65535/callback"))
+        check(service.passwordLogin(local.id, local.browserSecret, "user@example.com", "fixture-password", "ip"))
+        val denied = service.consent(local.id, local.browserSecret, false)
+        assertThat(query(denied)).containsEntry("error", "access_denied").doesNotContainKey("code")
+        val (_, webCode) = authorize()
+        assertThat(service.token(exchange(webCode) + ("client_id" to codex)).tokens).isNull()
+        assertThat(service.token(exchange(webCode)).tokens).isNotNull()
     }
 
     private suspend fun authorize(): Pair<McpOAuthStart, String> {

@@ -40,17 +40,18 @@ class McpOAuthControllerTest {
 
     @Test
     fun `scope display comes from the cookie bound server request`(): Unit = runBlocking {
-        Mockito.`when`(port.browserScopes(id, "secret")).thenReturn(setOf("learning:read", "learning:write"))
+        Mockito.`when`(port.browserSession(id, "secret")).thenReturn(McpOAuthBrowserSession(setOf("learning:read", "learning:write"), "Codex"))
         client.post().uri("/oauth/session").header(HttpHeaders.ORIGIN, issuer).header("X-OAuth-Intent", "connect")
             .cookie("__Secure-bs-oauth-$id", "secret").contentType(MediaType.APPLICATION_JSON)
             .bodyValue(mapOf("id" to id)).exchange().expectStatus().isOk
             .expectHeader().valueEquals("Cache-Control", "no-store")
-            .expectBody().jsonPath("$.scopes[0]").isEqualTo("learning:read")
+            .expectBody().jsonPath("$.clientName").isEqualTo("Codex")
+            .jsonPath("$.scopes[0]").isEqualTo("learning:read")
             .jsonPath("$.scopes[1]").isEqualTo("learning:write")
         client.post().uri("/oauth/session").header(HttpHeaders.ORIGIN, "https://evil.example").header("X-OAuth-Intent", "connect")
             .cookie("__Secure-bs-oauth-$id", "secret").contentType(MediaType.APPLICATION_JSON)
             .bodyValue(mapOf("id" to id)).exchange().expectStatus().isBadRequest
-        Mockito.verify(port, Mockito.times(1)).browserScopes(id, "secret")
+        Mockito.verify(port, Mockito.times(1)).browserSession(id, "secret")
     }
 
     @Test
@@ -62,6 +63,8 @@ class McpOAuthControllerTest {
             .expectBody().jsonPath("$.code_challenge_methods_supported[0]").isEqualTo("S256")
             .jsonPath("$.token_endpoint_auth_methods_supported[0]").isEqualTo("none")
             .jsonPath("$.authorization_response_iss_parameter_supported").isEqualTo(true)
+            .jsonPath("$.client_id_metadata_document_supported").isEqualTo(true)
+            .jsonPath("$.registration_endpoint").doesNotExist()
     }
 
     @Test

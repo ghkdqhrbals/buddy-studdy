@@ -25,12 +25,11 @@ class McpOAuthService(
     private val social: McpOAuthSocialIdentityPort = UnavailableMcpOAuthSocialIdentityPort,
 ) : McpOAuthUseCase {
     private val random = SecureRandom()
-    private val redirectUris = redirects.split(',').map(String::trim).toSet()
+    private val clients = McpOAuthClients(clientId, redirects)
     val resource = "$issuer/api/v1/mcp"
     init {
         require(URI(issuer).let { it.scheme == "https" && it.host != null && it.rawQuery == null && it.rawFragment == null && it.rawUserInfo == null && it.rawPath.isNullOrEmpty() })
         require(!issuer.endsWith('/'))
-        require(redirectUris.all { URI(it).let { uri -> uri.scheme == "https" && uri.host != null && uri.rawFragment == null } })
     }
 
     @Transactional
@@ -78,7 +77,7 @@ class McpOAuthService(
 
     @Transactional
     override suspend fun start(request: McpOAuthRequest): McpOAuthStart {
-        require(request.clientId == clientId && request.redirectUri in redirectUris) { "invalid_client" }
+        require(clients.accepts(request.clientId, request.redirectUri)) { "invalid_client" }
         require(request.responseType == "code" && request.challengeMethod == "S256") { "invalid_request" }
         require(request.resource == resource) { "invalid_target" }
         require(request.challenge.matches(Regex("[A-Za-z0-9_-]{43}"))) { "invalid_request" }
@@ -87,7 +86,7 @@ class McpOAuthService(
         require("learning:read" in scopes && scopes.all { it in setOf("learning:read", "learning:write", "learning:delete", "profile:read", "offline_access") }) { "invalid_scope" }
         require(store.allowStart(sha256(request.remoteAddress))) { "temporarily_unavailable" }
         val id = secret(); val browser = secret()
-        store.insert(McpOAuthGrant(id, clientId, request.redirectUri, request.state, request.challenge,
+        store.insert(McpOAuthGrant(id, request.clientId, request.redirectUri, request.state, request.challenge,
             resource, scopes.sorted().joinToString(" "), sha256(browser), Instant.now().plusSeconds(600)))
         return McpOAuthStart(id, browser)
     }
@@ -105,7 +104,7 @@ class McpOAuthService(
 
     @Transactional
     override suspend fun startManagement(remoteAddress: String): McpOAuthStart {
-        val start = start(McpOAuthRequest(clientId, redirectUris.first(), secret(), challenge(secret()),
+        val start = start(McpOAuthRequest(clientId, clients.managementRedirect, secret(), challenge(secret()),
             resource, "learning:read", "code", "S256", remoteAddress))
         val grant = store.find(start.id, true)!!
         store.save(grant.copy(managementOnly = true))
@@ -124,8 +123,10 @@ class McpOAuthService(
         disconnect(grant.userId, connectionId)
     }
     @Transactional
-    override suspend fun browserScopes(id: String, browserSecret: String): Set<String> =
-        browserGrant(id, browserSecret).scope.split(' ').toSet()
+    override suspend fun browserSession(id: String, browserSecret: String): McpOAuthBrowserSession {
+        val grant = browserGrant(id, browserSecret)
+        return McpOAuthBrowserSession(grant.scope.split(' ').toSet(), clients.name(grant.clientId))
+    }
 
     @Transactional
     override suspend fun verifiedBrowserPrincipal(id: String, browserSecret: String): Principal {
@@ -191,13 +192,15 @@ class McpOAuthService(
         require(store.activeUser(grant.userId)) { "access_denied" }
         val code = "bs_mcp_c.$id.${secret()}"
         store.save(grant.copy(codeHash = sha256(code), codeExpiresAt = Instant.now().plusSeconds(60),
-            consentVersion = if ("profile:read" in grant.scope.split(' ')) "learning-profile-manage-2026-10-31" else if (grant.scope.split(' ').any { it in setOf("learning:write", "learning:delete") }) "learning-manage-2026-10-21" else "learning-read-2026-10-20", consentedAt = Instant.now()))
+            consentVersion = if (grant.clientId == McpOAuthClients.CODEX) "codex-learning-2026-12-24"
+                else if ("profile:read" in grant.scope.split(' ')) "learning-profile-manage-2026-10-31" else if (grant.scope.split(' ').any { it in setOf("learning:write", "learning:delete") }) "learning-manage-2026-10-21" else "learning-read-2026-10-20", consentedAt = Instant.now()))
         return callback(grant, "code", code)
     }
 
     @Transactional
     override suspend fun token(parameters: Map<String, String>): McpOAuthResult {
-        if (parameters["client_id"] != clientId) return McpOAuthResult(error = "invalid_client")
+        val requestingClient = parameters["client_id"].orEmpty()
+        if (!clients.known(requestingClient)) return McpOAuthResult(error = "invalid_client")
         if (parameters["resource"] != resource) return McpOAuthResult(error = "invalid_target")
         val refresh = parameters["grant_type"] == "refresh_token"
         if (!refresh && parameters["grant_type"] != "authorization_code") return McpOAuthResult(error = "unsupported_grant_type")
@@ -205,7 +208,9 @@ class McpOAuthService(
         val id = tokenId(raw, if (refresh) "r" else "c") ?: return McpOAuthResult(error = "invalid_grant")
         val grant = store.find(id, true) ?: return McpOAuthResult(error = "invalid_grant")
         if (!store.allowToken(sha256(id))) return McpOAuthResult(error = "temporarily_unavailable")
-        if (grant.clientId != clientId || grant.resource != resource || grant.revoked || grant.userId == null || !store.activeUser(grant.userId)) return McpOAuthResult(error = "invalid_grant")
+        if (grant.clientId != requestingClient || !clients.accepts(grant.clientId, grant.redirectUri) ||
+            grant.resource != resource || grant.revoked || grant.userId == null || !store.activeUser(grant.userId))
+            return McpOAuthResult(error = "invalid_grant")
         if (refresh) {
             if ("offline_access" !in grant.scope.split(' ') || grant.refreshExpiresAt?.isAfter(Instant.now()) != true)
                 return McpOAuthResult(error = "invalid_grant")
@@ -237,7 +242,7 @@ class McpOAuthService(
     override suspend fun authenticate(token: String): Principal? {
         val id = tokenId(token, "a") ?: return null
         val grant = store.find(id) ?: return null
-        if (grant.revoked || grant.userId == null || grant.clientId != clientId || grant.resource != resource ||
+        if (grant.revoked || grant.userId == null || !clients.accepts(grant.clientId, grant.redirectUri) || grant.resource != resource ||
             "learning:read" !in grant.scope.split(' ') || grant.accessExpiresAt?.isAfter(Instant.now()) != true ||
             !equal(grant.accessHash, sha256(token)) || !store.activeUser(grant.userId)) return null
         return Principal(grant.userId, "mcp:$id", 0, false, oauthScopes = grant.scope.split(' ').toSet())
@@ -245,14 +250,14 @@ class McpOAuthService(
 
     @Transactional
     override suspend fun revoke(token: String, clientId: String) {
-        if (clientId != this.clientId) return
+        if (!clients.known(clientId)) return
         val id = tokenId(token, "r") ?: tokenId(token, "a") ?: return
         val grant = store.find(id, true) ?: return
         if (grant.clientId == clientId && (equal(grant.refreshHash, sha256(token)) || equal(grant.accessHash, sha256(token))))
             store.save(grant.copy(revoked = true))
     }
     override suspend fun connections(userId: Long): List<McpOAuthConnection> =
-        store.list(userId).filter { !it.revoked && it.accessHash != null }.map { McpOAuthConnection(it.id, it.clientId, it.refreshExpiresAt) }
+        store.list(userId).filter { !it.revoked && it.accessHash != null }.map { McpOAuthConnection(it.id, it.clientId, it.refreshExpiresAt, clients.name(it.clientId)) }
 
     @Transactional
     override suspend fun disconnect(userId: Long, id: String) {

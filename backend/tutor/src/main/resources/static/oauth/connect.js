@@ -13,6 +13,11 @@ let stage = 'choose';
 let passwordMode = false;
 let activeConnections = null;
 let grantedScopes = new Set();
+let clientName = 'ChatGPT';
+function setSession(session) {
+  clientName = session.clientName === 'Codex' ? 'Codex' : 'ChatGPT';
+  grantedScopes = new Set(session.scopes);
+}
 let pendingTerms = [];
 const message = document.getElementById('message');
 const emailInput = document.getElementById('email');
@@ -20,29 +25,37 @@ const text = (ko, en) => language === 'ko' ? ko : en;
 function translate() {
   document.documentElement.lang = language;
   const prefix = language === 'ko' ? '' : 'en/';
-  document.getElementById('connection-notice').href = `https://ghkdqhrbals.github.io/buddy-studdy/${prefix}${grantedScopes.has('profile:read') ? 'chatgpt-profile-learning-2026-10-31.html' : grantedScopes.has('learning:write') || grantedScopes.has('learning:delete') ? 'chatgpt-learning-management-2026-10-21.html' : 'chatgpt-connection-2026-10-20.html'}`;
+  document.getElementById('connection-notice').href = clientName === 'Codex'
+    ? `https://ghkdqhrbals.github.io/buddy-studdy/${prefix}codex-connection-2026-12-24.html`
+    : `https://ghkdqhrbals.github.io/buddy-studdy/${prefix}${grantedScopes.has('profile:read') ? 'chatgpt-profile-learning-2026-10-31.html' : grantedScopes.has('learning:write') || grantedScopes.has('learning:delete') ? 'chatgpt-learning-management-2026-10-21.html' : 'chatgpt-connection-2026-10-20.html'}`;
   document.getElementById('privacy').href = `https://ghkdqhrbals.github.io/buddy-studdy/${prefix}privacy.html`;
   document.querySelectorAll('[data-ko]').forEach(node => { node.textContent = node.dataset[language]; });
   document.querySelectorAll('[data-scope]').forEach(node => { node.hidden = !grantedScopes.has(node.dataset.scope); });
   document.getElementById('login-method').textContent = passwordMode ? text('인증번호로 로그인', 'Sign in with a code') : text('비밀번호로 로그인', 'Sign in with a password');
   document.getElementById('email-submit').textContent = passwordMode ? text('로그인', 'Sign in') : text('인증번호 받기', 'Send verification code');
   document.getElementById('language').textContent = language === 'ko' ? 'English' : '한국어';
+  document.getElementById('permission-title').textContent = text(`${clientName}에 허용할 권한`, `Allow ${clientName} to`);
+  document.getElementById('connection-duration').textContent = grantedScopes.has('offline_access')
+    ? text('조회한 내용은 OpenAI로 전달됩니다. 연결은 최대 30일간 유지되며 언제든 해제할 수 있습니다.', 'OpenAI receives the requested content. You can disconnect at any time within 30 days.')
+    : text('조회한 내용은 OpenAI로 전달됩니다. 연결은 최대 15분간 유지됩니다.', 'OpenAI receives the requested content. Access lasts up to 15 minutes.');
   const titles = {
     entry: text('로그인을 다시 시작하세요', 'Start a new sign-in'),
     choose: text(manage ? '연결 관리 로그인' : 'BuddyStudy 로그인', manage ? 'Manage connections' : 'Sign in to BuddyStudy'),
     email: passwordMode ? text('이메일·비밀번호 로그인', 'Email and password') : text('이메일 인증번호 로그인', 'Email verification code'),
     code: text('이메일을 확인하세요', 'Check your email'),
     terms: text('필수 약관 확인', 'Required terms'),
-    consent: text('ChatGPT에 연결', 'Connect to ChatGPT'),
+    consent: text(`${clientName}에 연결`, `Connect to ${clientName}`),
     connections: text('연결된 앱', 'Connected apps'),
   };
   const descriptions = {
-    entry: text(manage ? '아래에서 연결 관리 로그인을 다시 시작해 주세요.' : 'ChatGPT에서 BuddyStudy의 연결을 눌러 시작하세요. 이 주소만으로는 새 연결을 만들 수 없습니다.', manage ? 'Open connection management below to sign in again.' : 'In ChatGPT, select Connect for BuddyStudy. This page cannot start a new connection by itself.'),
-    choose: text(manage ? '로그인하고 내 계정에 연결된 앱을 관리하세요.' : '계정에 로그인할 방법을 선택하세요.', manage ? 'Sign in to manage apps connected to your account.' : 'Choose how to sign in to your account.'),
+    entry: text(manage ? '아래에서 연결 관리 로그인을 다시 시작해 주세요.' : 'ChatGPT나 Codex에서 BuddyStudy 연결을 다시 시작해 주세요.', manage ? 'Open connection management below to sign in again.' : 'Start a new BuddyStudy connection in ChatGPT or Codex.'),
+    choose: !manage && clientName === 'Codex'
+      ? text('이 기기의 Codex에서 연결을 요청했습니다.', 'Codex on this device requested a connection.')
+      : text(manage ? '로그인하고 내 계정에 연결된 앱을 관리하세요.' : '계정에 로그인할 방법을 선택하세요.', manage ? 'Sign in to manage apps connected to your account.' : 'Choose how to sign in to your account.'),
     email: passwordMode ? text('이메일로 가입한 BuddyStudy 계정을 사용하세요.', 'Use the BuddyStudy account you created with email.') : text('BuddyStudy 계정 이메일로 인증번호를 보내드립니다.', 'Receive a verification code at your BuddyStudy account email.'),
     code: text(`${emailInput.value.trim()} 메일함을 확인하세요.`, `Enter the code sent to ${emailInput.value.trim()}.`),
     terms: text('동의한 내용은 BuddyStudy 계정에 저장됩니다.', 'Your choices are saved to your BuddyStudy account.'),
-    consent: text(grantedScopes.has('learning:write') ? 'ChatGPT에서 내 학습을 이어갑니다.' : 'BuddyStudy 학습 기록을 공유합니다.', grantedScopes.has('learning:write') ? 'Continue your learning in ChatGPT.' : 'Share your BuddyStudy learning records.'),
+    consent: text(grantedScopes.has('learning:write') ? `${clientName}에서 내 학습을 이어갑니다.` : 'BuddyStudy 학습 기록을 공유합니다.', grantedScopes.has('learning:write') ? `Continue your learning in ${clientName}.` : 'Share your BuddyStudy learning records.'),
     connections: text('내 학습 기록에 접근할 수 있는 앱입니다.', 'Apps with access to your learning records.'),
   };
   document.getElementById('screen-title').textContent = titles[stage];
@@ -69,7 +82,7 @@ function setStage(next) {
 document.getElementById('language').addEventListener('click', () => { language = language === 'ko' ? 'en' : 'ko'; translate(); });
 translate();
 async function request(path, body) {
-  if (!hasValidRequest) throw new Error(text('ChatGPT에서 연결을 다시 시작해 주세요.', 'Restart the connection from ChatGPT.'));
+  if (!hasValidRequest) throw new Error(text('사용 중인 앱에서 연결을 다시 시작해 주세요.', 'Restart the connection from your app.'));
   const response = await fetch(path, {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json', 'X-OAuth-Intent': 'connect'}, body: JSON.stringify({id, ...body})});
   if (response.status === 429) throw new Error(text('로그인 시도 한도에 도달했습니다. 한 시간 후에 연결을 다시 시작해 주세요.', 'Too many sign-in attempts. Start the connection again in an hour.'));
   if (!response.ok) throw new Error(text('요청이 만료되었습니다. 연결을 다시 시작해 주세요.', 'This request expired. Restart the connection.'));
@@ -91,8 +104,7 @@ function setPasswordMode(enabled) {
 document.getElementById('login-method').addEventListener('click', () => setPasswordMode(!passwordMode));
 async function signedIn(accountEmail = emailInput.value.trim().toLowerCase()) {
   document.getElementById('password').value = '';
-  const session = await request('/oauth/session', {});
-  grantedScopes = new Set(session.scopes);
+  setSession(await request('/oauth/session', {}));
   document.getElementById('account-email').textContent = accountEmail;
   if (!manage) {
     pendingTerms = await request('/oauth/terms', {});
@@ -163,8 +175,7 @@ async function initialize() {
     for (const provider of ['apple', 'google']) document.getElementById(`login-${provider}`).hidden = !options.providers.includes(provider);
     let state;
     try {
-      const session = await request('/oauth/session', {});
-      grantedScopes = new Set(session.scopes);
+      setSession(await request('/oauth/session', {}));
       state = await request('/oauth/login-state', {result: socialResult});
     } catch (error) {
       setStage('entry');
@@ -238,7 +249,7 @@ function renderConnections() {
     row.className = 'connection-row';
     const identity = document.createElement('div');
     const label = document.createElement('strong');
-    label.textContent = connection.clientId === 'buddystudy-chatgpt' ? 'ChatGPT' : connection.clientId;
+    label.textContent = connection.clientName || 'ChatGPT';
     const expiry = document.createElement('span');
     expiry.textContent = `${text('만료', 'Expires')} ${new Date(connection.expiresAt).toLocaleDateString(language)}`;
     identity.append(label, expiry);

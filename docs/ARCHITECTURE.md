@@ -819,7 +819,15 @@ iPhone test could not start because its destination was unavailable; the origina
 2026-09-30 physical-device result above remains the device evidence. No iOS app
 release is part of this backend deployment.
 
-## ChatGPT end-user OAuth boundary
+## ChatGPT and Codex end-user OAuth boundary
+
+`McpOAuthClients` checks the supplied ChatGPT registration and pinned OpenAI
+client metadata. Only the native Codex ID can use a loopback callback with an
+ephemeral port. The grant retains the client ID and exact URI selected at
+authorization. The server checks both before exchange and scopes refresh and
+revocation to the original client. External identities are never fetched using
+user-controlled URLs. The existing OAuth JSON storage and token formats apply.
+
 
 The optional ChatGPT plugin reuses the stateless `/api/v1/mcp` transport and owned
 learning use cases. OAuth discovery and `/oauth/*` browser/token endpoints belong
