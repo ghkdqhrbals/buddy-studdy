@@ -77,7 +77,11 @@ user account connection, not an administrator account integration.
   and register in the iPhone app. The link opens separately and carries no
   OAuth parameters. An expired request links to the localized setup guide.
   The OAuth flow never creates accounts or requests app or administrator tokens.
-  Unknown and ambiguous emails cannot sign in. Email delivery to Apple relay
+  An emailed code signs in the single active EMAIL account for that address,
+  even when Apple or Google accounts share it. If no active EMAIL account exists,
+  a single active Apple or Google account remains eligible. Multiple active EMAIL
+  accounts, multiple social accounts without an EMAIL match, and unknown addresses
+  receive the same acknowledgement without a code. Email delivery to Apple relay
   addresses requires relay sender configuration. Request lifetime is 10 minutes,
   codes have 8 digits and at most five attempts; Redis limits request volume.
 - `POST /oauth/token`: form-encoded authorization-code + S256 exchange or rotating

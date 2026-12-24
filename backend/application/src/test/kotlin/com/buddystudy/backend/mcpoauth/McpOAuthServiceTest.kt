@@ -440,7 +440,7 @@ class McpOAuthServiceTest {
         override suspend fun insert(grant: McpOAuthGrant) { rows[grant.id] = grant }
         override suspend fun find(id: String, lock: Boolean) = rows[id]
         override suspend fun save(grant: McpOAuthGrant) { rows[grant.id] = grant }
-        override suspend fun uniqueUserByEmail(email: String) = emailUser
+        override suspend fun emailCodeUserId(email: String) = emailUser
         override suspend fun emailCredential(email: String) = if (emailUser != null) McpEmailCredential(emailUser!!, com.buddystudy.backend.auth.sha256("fixture-password")) else null
         override suspend fun activeUser(userId: Long) = active
         override suspend fun list(userId: Long) = rows.values.filter { it.userId == userId }

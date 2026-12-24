@@ -81,8 +81,8 @@ interface McpOAuthStorePort {
     suspend fun insert(grant: McpOAuthGrant)
     suspend fun find(id: String, lock: Boolean = false): McpOAuthGrant?
     suspend fun save(grant: McpOAuthGrant)
-    /** Only existing accounts; ambiguous addresses must fail closed. */
-    suspend fun uniqueUserByEmail(email: String): Long?
+    /** Prefer one active EMAIL account. With none, allow only a single active social account. */
+    suspend fun emailCodeUserId(email: String): Long?
     suspend fun emailCredential(email: String): McpEmailCredential?
     suspend fun activeUser(userId: Long): Boolean
     suspend fun list(userId: Long): List<McpOAuthGrant>

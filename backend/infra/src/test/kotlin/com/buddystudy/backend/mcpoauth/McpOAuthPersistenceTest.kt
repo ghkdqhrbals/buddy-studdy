@@ -32,6 +32,7 @@ class McpOAuthPersistenceTest {
         val transaction = TransactionalOperator.create(R2dbcTransactionManager(factory))
         suspend fun sql(value: String) { db.sql(value).fetch().rowsUpdated().awaitSingle() }
         sql("CREATE TABLE users(id BIGINT PRIMARY KEY, email VARCHAR(254), status VARCHAR(30), provider VARCHAR(30), password_hash VARCHAR(64))")
+        sql("INSERT INTO users VALUES(2, 'user@example.com', 'ACTIVE', 'APPLE', NULL)")
         sql("INSERT INTO users VALUES(7, 'user@example.com', 'ACTIVE', 'EMAIL', '${sha256("fixture-password")}')")
         sql("CREATE TABLE mcp_oauth_grants(id VARCHAR(43) PRIMARY KEY, user_id BIGINT, payload CLOB, connected BOOLEAN DEFAULT FALSE, expires_at TIMESTAMP WITH TIME ZONE, FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE)")
         sql("CREATE TABLE mcp_oauth_used_refresh_tokens(token_hash VARCHAR(64) PRIMARY KEY, grant_id VARCHAR(43), FOREIGN KEY(grant_id) REFERENCES mcp_oauth_grants(id) ON DELETE CASCADE)")
@@ -53,7 +54,9 @@ class McpOAuthPersistenceTest {
         val service = McpOAuthService(store, mail, issuer, "client", redirect)
         val start = transaction.executeAndAwait { service.start(McpOAuthRequest("client", redirect, "state",
             McpOAuthService.challenge(verifier), "$issuer/api/v1/mcp", "learning:read offline_access", "code", "S256")) }!!
-        transaction.executeAndAwait { service.sendCode(start.id, start.browserSecret, "user@example.com", "ip") }
+        transaction.executeAndAwait { service.sendCode(start.id, start.browserSecret, " User@Example.com ", "ip") }
+        assertThat(code).matches("[0-9]{8}")
+        assertThat(persistence.find(start.id)?.userId).isEqualTo(7L)
         transaction.executeAndAwait { service.verifyCode(start.id, start.browserSecret, code) }
         val location = transaction.executeAndAwait { service.consent(start.id, start.browserSecret, true) }!!
         val authorizationCode = URI(location).rawQuery.split('&').single { it.startsWith("code=") }.substringAfter('=').let { URLDecoder.decode(it, Charsets.UTF_8) }
@@ -95,13 +98,34 @@ class McpOAuthPersistenceTest {
     }
 
     @Test
-    fun `ambiguous provider emails and inactive accounts are rejected`(): Unit = runBlocking {
+    fun `email codes prefer a single active email registration and reject unresolved addresses`(): Unit = runBlocking {
         val db = DatabaseClient.create(ConnectionFactories.get("r2dbc:h2:mem:///oauth_${UUID.randomUUID()};DB_CLOSE_DELAY=-1"))
-        db.sql("CREATE TABLE users(id BIGINT PRIMARY KEY, email VARCHAR(254), status VARCHAR(30), provider VARCHAR(30), password_hash VARCHAR(64))").fetch().rowsUpdated().awaitSingle()
-        db.sql("INSERT INTO users(id,email,status,provider) VALUES(1, 'same@example.com', 'ACTIVE', 'GOOGLE'), (2, 'same@example.com', 'ACTIVE', 'EMAIL'), (3, 'old@example.com', 'WITHDRAWN', 'APPLE')").fetch().rowsUpdated().awaitSingle()
+        db.sql("CREATE TABLE users(id BIGINT PRIMARY KEY, email VARCHAR(254), status VARCHAR(30), provider VARCHAR(30))").fetch().rowsUpdated().awaitSingle()
+        db.sql(
+            """
+            INSERT INTO users(id, email, status, provider) VALUES
+              (1, 'same@example.com', 'ACTIVE', 'GOOGLE'),
+              (2, 'same@example.com', 'ACTIVE', 'APPLE'),
+              (3, 'Same@example.com', 'ACTIVE', 'EMAIL'),
+              (4, 'old@example.com', 'WITHDRAWN', 'APPLE'),
+              (5, 'social@example.com', 'ACTIVE', 'APPLE'),
+              (6, 'social@example.com', 'WITHDRAWN', 'EMAIL'),
+              (7, 'multiple@example.com', 'ACTIVE', 'GOOGLE'),
+              (8, 'multiple@example.com', 'ACTIVE', 'APPLE'),
+              (9, 'duplicate@example.com', 'ACTIVE', 'EMAIL'),
+              (10, 'duplicate@example.com', 'ACTIVE', 'EMAIL'),
+              (11, 'duplicate@example.com', 'ACTIVE', 'GOOGLE'),
+              (12, 'email@example.com', 'ACTIVE', 'EMAIL')
+            """.trimIndent()
+        ).fetch().rowsUpdated().awaitSingle()
         val adapter = McpOAuthPersistenceAdapter(db, JsonMapperProvider.mapper, Mockito.mock(ReactiveStringRedisTemplate::class.java))
-        assertThat(adapter.uniqueUserByEmail("same@example.com")).isNull()
-        assertThat(adapter.uniqueUserByEmail("old@example.com")).isNull()
-        assertThat(adapter.activeUser(3)).isFalse()
+        assertThat(adapter.emailCodeUserId("same@example.com")).isEqualTo(3L)
+        assertThat(adapter.emailCodeUserId("email@example.com")).isEqualTo(12L)
+        assertThat(adapter.emailCodeUserId("social@example.com")).isEqualTo(5L)
+        assertThat(adapter.emailCodeUserId("multiple@example.com")).isNull()
+        assertThat(adapter.emailCodeUserId("duplicate@example.com")).isNull()
+        assertThat(adapter.emailCodeUserId("old@example.com")).isNull()
+        assertThat(adapter.emailCodeUserId("missing@example.com")).isNull()
+        assertThat(adapter.activeUser(4)).isFalse()
     }
 }

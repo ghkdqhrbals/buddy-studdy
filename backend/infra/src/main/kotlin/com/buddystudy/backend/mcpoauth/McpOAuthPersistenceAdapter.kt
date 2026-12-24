@@ -39,11 +39,21 @@ class McpOAuthPersistenceAdapter(
         query = grant.userId?.let { query.bind("user", it) } ?: query.bindNull("user", java.lang.Long::class.java)
         check(query.fetch().rowsUpdated().awaitSingle() == 1L)
     }
-    override suspend fun uniqueUserByEmail(email: String): Long? {
-        val ids = database.sql("SELECT id FROM users WHERE LOWER(email) = :email AND status = 'ACTIVE' AND provider IN ('EMAIL', 'GOOGLE', 'APPLE') LIMIT 2")
-            .bind("email", email).map { row, _ -> (row.get("id") as Number).toLong() }.all().collectList().awaitSingle()
-        return ids.singleOrNull()
+    override suspend fun emailCodeUserId(email: String): Long? {
+        // Rank before limiting so two social accounts cannot hide an EMAIL match.
+        val candidates = database.sql(
+            """
+            SELECT id, provider FROM users
+            WHERE LOWER(email) = :email AND status = 'ACTIVE' AND provider IN ('EMAIL', 'GOOGLE', 'APPLE')
+            ORDER BY CASE WHEN provider = 'EMAIL' THEN 0 ELSE 1 END
+            LIMIT 2
+            """.trimIndent()
+        ).bind("email", email)
+            .map { row, _ -> (row.get("id") as Number).toLong() to row.get("provider", String::class.java) }
+            .all().collectList().awaitSingle()
+        return candidates.singleOrNull { it.second == "EMAIL" }?.first ?: candidates.singleOrNull()?.first
     }
+
     override suspend fun emailCredential(email: String): McpEmailCredential? =
         database.sql("SELECT id, password_hash FROM users WHERE LOWER(email) = :email AND status = 'ACTIVE' AND provider = 'EMAIL' AND password_hash IS NOT NULL LIMIT 2")
             .bind("email", email).map { row, _ -> McpEmailCredential((row.get("id") as Number).toLong(), row.get("password_hash", String::class.java)!!) }

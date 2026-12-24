@@ -162,7 +162,7 @@ class McpOAuthService(
         val normalized = email.trim().lowercase()
         require(normalized.length in 3..254 && normalized.matches(Regex("[^\\s@]+@[^\\s@]+\\.[^\\s@]+"))) { "invalid_request" }
         if (!store.allowEmail(sha256(normalized), sha256(remoteAddress))) return false
-        val userId = store.uniqueUserByEmail(normalized)
+        val userId = store.emailCodeUserId(normalized)
         val code = "%08d".format(random.nextInt(100_000_000))
         // Store indistinguishable state even for unknown addresses. No account creation or linking.
         store.save(grant.copy(userId = userId, verifiedEmail = normalized, emailCodeHash = sha256("$id:$code"), emailAttempts = 0,
