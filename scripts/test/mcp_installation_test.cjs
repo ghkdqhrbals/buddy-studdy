@@ -135,3 +135,15 @@ test('blocked clipboard keeps the exact text selected for manual copy', async ()
     assert.equal(await page.evaluate(() => getSelection().toString()), await page.locator('#first').innerText());
   } finally { await page.close(); }
 });
+
+test('the published package and MCP Registry describe the same release and remote', () => {
+  const pkg = require('../../plugins/buddystudy/plugin.json');
+  const server = require('../../plugins/buddystudy/mcp.json').mcpServers[pkg.name];
+  assert.equal(pkg.version, manifest.version);
+  assert.equal(pkg.extensions['com.openai'].interface.displayName, manifest.title);
+  assert.ok(manifest.name.endsWith('/' + pkg.name));
+  assert.deepEqual(manifest.remotes, [{type: server.type, url: server.url}]);
+  const base = new URL(server.url);
+  base.search = '';
+  assert.equal(server.extensions['com.openai'].auth.resource, base.href);
+});

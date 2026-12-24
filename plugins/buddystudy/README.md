@@ -1,4 +1,42 @@
-# BuddyStudy for ChatGPT
+# BuddyStudy for ChatGPT and Codex
+
+[Install BuddyStudy](https://chatgpt.com/plugins/plugin_asdk_app_6ae65ced3f908191ba7ddf9ba790bd25?open_in_app) · [Setup guide](https://ghkdqhrbals.github.io/buddy-studdy/mcp.html) · [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.ghkdqhrbals%2Fbuddystudy/versions/latest)
+
+## Connect your account
+
+1. Open the [official listing](https://chatgpt.com/plugins/plugin_asdk_app_6ae65ced3f908191ba7ddf9ba790bd25) from ChatGPT or Codex. Search for **BuddyStudy** by **GYUMIN HWANGBO** if needed.
+2. Install the plugin and choose **Connect**. New users can [sign up in the iPhone app](https://apps.apple.com/app/id6774108938) first.
+3. Use the same Apple or Google sign-in as the app, or use your account email and verification code. Email accounts can also use their existing password. Review any required terms and the requested permissions.
+4. In a new chat, ask “Show my BuddyStudy studies.” An empty list is expected for a new account. To start, try “Create a study on databases in BuddyStudy.”
+5. To renew an expired connection, use [ChatGPT plugin settings](https://chatgpt.com/settings/plugins-settings) or [the Codex guide](https://ghkdqhrbals.github.io/buddy-studdy/en/mcp.html). You can [review or revoke access](https://api.ghkdqhrbals.org/oauth/manage) at any time.
+
+## Public release 0.3.0
+
+On December 24, 2026 the OpenAI publisher dashboard showed **Published**,
+listed in the directory, one live MCP server and 30 active tools. Search
+for **BuddyStudy** by **GYUMIN HWANGBO** or use the official link above.
+The Korean name alone did not resolve in directory search during verification.
+
+The 0.3 server advertises tools according to each connection's consent.
+
+| Permission | Tools added |
+| --- | --- |
+| `learning:read` | 16 learning queries, including similar topics |
+| `learning:write` | 11 study actions, including authored Q&A |
+| `profile:read` | 1 profile lookup, `get_my_context` |
+| `learning:delete` | 2 deletion actions, `delete_record` and `delete_study` |
+| `offline_access` | 0 tools, permits refresh |
+
+Learning read/write access therefore exposes 27 tools. Additional access needs
+fresh consent. The [verification record](../../docs/verification/2026-12-24-codex-mcp.md)
+covers the deployed transport and public discovery.
+
+### Similar owned topics in 0.3.0
+
+The 0.3.0 package selects `/api/v1/mcp?catalog=0.3`. It uses the same OAuth resource and scopes as 0.2.2. The earlier 0.2.2 package continues to use `/api/v1/mcp` with its original tools and instructions.
+
+Use `find_similar_study_topics_v1` before creating a root or child topic, or when an exact name search misses. Pass one to ten proposed names in `topics`. The response contains up to three saved matches across the selection, each with an ID, title and root-to-topic path. The iOS creation sheets use the same authenticated lookup through `POST /api/v1/studies/similar-topics`. Selecting a match opens the existing topic. Creation remains a separate choice.
+
 
 End users connect their **own** BuddyStudy account to create studies and topics, request questions, submit answers for grading and manage learning records. Existing ownership checks and account quotas apply. Study/topic creation does not consume question quota. Deletion requires confirmation of the exact target. Account administration, API keys and profile edits remain excluded. Profile, saved resume and interests require the separately consented profile:read scope.
 
@@ -29,7 +67,7 @@ Apple relay sender configuration before promising support. Ambiguous account
 emails fail closed; no identities are automatically merged or accounts created.
 An inactive account must be resolved in the app before connecting.
 
-## Register the connection in ChatGPT
+## Developer setup for a separate test connection
 
 Use ChatGPT's **Add custom MCP server** flow (availability depends on the account
 and workspace) with these values:
@@ -37,7 +75,7 @@ and workspace) with these values:
 | Field | Value |
 | --- | --- |
 | Name | BuddyStudy |
-| MCP URL | `https://api.ghkdqhrbals.org/api/v1/mcp` |
+| MCP URL (0.3.0) | `https://api.ghkdqhrbals.org/api/v1/mcp?catalog=0.3` |
 | Authentication | OAuth |
 | Client registration | Provided / predefined client |
 | Client ID | `buddystudy-chatgpt` |
@@ -46,12 +84,13 @@ and workspace) with these values:
 | Scopes | `learning:read learning:write learning:delete profile:read offline_access` |
 | Resource | `https://api.ghkdqhrbals.org/api/v1/mcp` |
 
-Discovery supplies `/oauth/authorize` and `/oauth/token`. The server advertises
+The package and discovery metadata specify `/oauth/authorize` and `/oauth/token`. The server advertises
 issuer identification and returns `iss` on the registered authorization callback.
 Copy the **exact** redirect shown by the management page into
 `MCP_OAUTH_REDIRECT_URIS` before using it if it differs from the stable callback.
-Never add a wildcard or accept a redirect supplied by an end user. No CIMD or DCR
-is advertised: select the provided public client explicitly.
+Never add a wildcard or accept a redirect supplied by an end user. This test flow uses the provided public client. The server also recognizes the
+pinned Codex and ChatGPT Client ID Metadata Documents. Arbitrary dynamic
+registration is disabled.
 
 The `plugin.json` and `mcp.json` in this folder provide a portable plugin package
 with the same OAuth configuration. Use the remote HTTPS MCP submission path for
@@ -59,26 +98,17 @@ public directory publication. Package creation does not itself create a register
 ChatGPT server, publish a directory listing, or obtain OpenAI review approval.
 If the portal returns a registered server ID, record the actual ID in its plugin
 mapping; do not invent a `plugin_asdk_app...` identifier. The default callback is
-for ChatGPT; local Codex callbacks are not enabled by this configuration.
+for ChatGPT. The direct Codex integration uses its own registered client and a
+loopback callback bound to the current session.
 
-## End-user flow
+A login request expires after 10 minutes. Codes allow five attempts. Once an
+account is connected, access tokens last at most 15 minutes. With refresh access,
+a grant lasts up to 30 days from consent. Disconnecting revokes server access.
+The user manages previously shared conversations in the receiving client.
 
-1. Connect BuddyStudy in ChatGPT.
-2. Choose Apple or Google using the same provider account as the BuddyStudy app, or choose email and enter the saved profile email plus its 8-digit code or existing email-account password.
-3. Review any pending required account terms and explicitly agree if desired, then separately allow the requested learning and profile permissions to ChatGPT.
-4. Ask “Show my recent learning records” or “Which topics should I review?”
-5. Manage or revoke connections at `https://api.ghkdqhrbals.org/oauth/manage`.
+## Verification for future releases
 
-A login attempt lasts 10 minutes with five code attempts. Email and authorization
-requests are rate-limited. Access tokens last at most 15 minutes. Refresh tokens
-rotate and have an absolute 30-day lifetime. Reusing a redeemed refresh token
-revokes the whole connection, including its current access token. Disconnecting
-also revokes server access immediately, but does not delete previously shared
-ChatGPT conversation content. Connection management requires fresh sign-in.
-
-## Verification and remaining rollout work
-
-See `docs/MCP_SERVER.md` for tests. Production activation, actual SMTP delivery,
+See [MCP server tests](../../docs/MCP_SERVER.md). Production activation, actual SMTP delivery,
 MySQL migration, live ChatGPT authorization/callback/refresh and two-account
 isolation must be exercised in a deployment environment before public listing.
 GitHub Actions must not add runtime smoke or health gates. No production SSH.
@@ -89,7 +119,7 @@ Official references:
 
 ## Public review preparation
 
-The current completion audit and remaining evidence are in [SUBMISSION.md](SUBMISSION.md).
+Release evidence and historical reviews are in [SUBMISSION.md](SUBMISSION.md).
 Build a separate candidate upload with `python3 scripts/package-buddystudy-plugin.py`.
 Passing its local package checks does not mean the live cases or portal review passed.
 
@@ -166,7 +196,7 @@ readback with 98/CORRECT. It does not establish a general fix for historical
 translated-question/rubric failures, GPT-6 rendering or multi-question ambiguity.
 
 
-## Profile and worldwide release candidate (2026-10-31)
+## Archived profile and worldwide release candidate (2026-10-31)
 
 The 0.2.1 candidate preserves existing learning creation, generation, grading,
 follow-ups and confirmed-deletion behavior. It adds

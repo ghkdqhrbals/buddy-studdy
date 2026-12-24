@@ -65,10 +65,17 @@ def build(output):
     require(vendor["publication"]["release_notes"].strip(), "Release notes are required")
     require(len(mcp["mcpServers"]) == 1, "This package has one concrete MCP server")
     server = mcp["mcpServers"]["buddystudy"]
-    require(server["type"] == "streamable-http" and server["url"] == "https://api.ghkdqhrbals.org/api/v1/mcp", "Preserve the hosted MCP endpoint")
+    require(server["type"] == "streamable-http" and server["url"] == "https://api.ghkdqhrbals.org/api/v1/mcp?catalog=0.3", "Preserve the hosted MCP endpoint")
     auth = server["extensions"]["com.openai"]["auth"]
+    require(auth["authorizationUrl"] == "https://api.ghkdqhrbals.org/oauth/authorize", "Check the OAuth authorization endpoint")
+    require(auth["tokenUrl"] == "https://api.ghkdqhrbals.org/oauth/token", "Check the OAuth token endpoint")
+    require(auth["resource"] == "https://api.ghkdqhrbals.org/api/v1/mcp", "Preserve the OAuth resource")
     require(auth["type"] == "oauth" and auth["client"]["clientId"] == "buddystudy-chatgpt", "Preserve the predefined OAuth client")
     require(set(auth["baseScopes"]) == {"learning:read", "learning:write", "learning:delete", "profile:read", "offline_access"}, "OAuth scopes differ from the public contract")
+    require(auth["defaultScopes"] == ["learning:read"] and set(auth["scopesSupported"]) == set(auth["baseScopes"]), "Preserve the published scope defaults and supported scopes")
+    require(auth["authorizationServerBase"] == "https://api.ghkdqhrbals.org" and auth["revocationUrl"] == "https://api.ghkdqhrbals.org/oauth/revoke", "Preserve issuer and revocation endpoints")
+    require(auth["authorizationResponseIssParameterSupported"] is True and auth["oidcEnabled"] is False, "Preserve issuer checks and OAuth mode")
+    require(auth["tokenEndpointAuthMethodsSupported"] == [auth["client"]["tokenEndpointAuthMethod"]] == ["none"], "Preserve public client authentication")
     files = {"plugin.json", "mcp.json"}
     for field, minimum in (("logo", 256), ("composerIcon", 48), ("logoDark", 256), ("composerIconDark", 48)):
         if field not in interface:
