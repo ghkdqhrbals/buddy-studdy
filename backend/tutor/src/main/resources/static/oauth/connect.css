@@ -63,6 +63,8 @@ input::placeholder { color: var(--muted); }
 #code { text-align: center; letter-spacing: .24em; font-size: 24px; font-variant-numeric: tabular-nums; }
 .secondary { color: var(--ink); background: var(--soft); }
 .entry-link { text-decoration: none; }
+#install-guide:not([hidden]) + .entry-link { background: var(--soft); color: var(--ink); margin-top: 10px; }
+.signup-link { display: flex; align-items: center; justify-content: center; min-height: 44px; color: var(--muted); font-size: 14px; text-underline-offset: 3px; text-align: center; }
 form > .primary { width: 100%; margin-top: 22px; }
 .text-button { color: var(--muted); background: transparent; border: 0; padding: 8px 4px; min-height: 44px; font-size: 13px; }
 .text-button:hover { color: var(--ink); text-decoration: underline; }

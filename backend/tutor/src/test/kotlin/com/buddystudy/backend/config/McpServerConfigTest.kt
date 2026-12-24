@@ -439,11 +439,12 @@ class McpServerConfigTest {
                 Triple("learning:read", 15, 2),
                 Triple("learning:read,profile:read", 16, 3),
                 Triple("learning:read,learning:write", 26, 2),
+                Triple("learning:read,learning:write,offline_access", 26, 2),
                 Triple("", 0, 0),
             )
             cases.forEach { (scopes, toolCount, resourceCount) ->
-                fun discover(method: String, field: String): List<String> {
-                    val body = fixture.client.post().uri(BuddyStudyMcpPort.ENDPOINT).mcpHeaders()
+                fun discover(method: String, field: String, suffix: String = ""): List<String> {
+                    val body = fixture.client.post().uri(BuddyStudyMcpPort.ENDPOINT + suffix).mcpHeaders()
                         .header("X-Test-Scopes", scopes)
                         .bodyValue(mapOf("jsonrpc" to "2.0", "id" to 1, "method" to method))
                         .exchange().expectStatus().isOk.expectBody(String::class.java).returnResult().responseBody!!
@@ -457,6 +458,15 @@ class McpServerConfigTest {
                 assertThat("create_root_study" in tools).isEqualTo("learning:write" in scopes)
                 assertThat("delete_record" in tools).isEqualTo("learning:delete" in scopes)
                 assertThat(tools).doesNotContain("update_my_learning_context")
+                val current = discover("tools/list", "tools", "?catalog=0.3")
+                val expected = if ("learning:read" in scopes)
+                    tools + BuddyStudyMcpAdapter.SIMILAR_TOPICS_TOOL else tools
+                assertThat(current).`as`("0.3 tools for [$scopes]").containsExactlyInAnyOrderElementsOf(expected)
+                if (scopes == "learning:read,learning:write,offline_access") {
+                    assertThat(current).hasSize(27).contains("save_custom_records", "list_studies")
+                    assertThat(BuddyStudyMcpAdapter.OAUTH_TOOL_SCOPES.keys - current.toSet())
+                        .containsExactlyInAnyOrder("get_my_context", "delete_study", "delete_record")
+                }
                 val resources = discover("resources/list", "resources")
                 assertThat(resources).`as`("resources for [$scopes]").hasSize(resourceCount)
                 assertThat("buddystudy://me/context" in resources).isEqualTo("profile:read" in scopes)

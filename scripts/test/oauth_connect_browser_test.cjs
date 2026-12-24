@@ -12,6 +12,7 @@ const requestId = 'A'.repeat(43);
 let browser, server, baseUrl;
 let calls = [];
 let expiredSession = false;
+let managementOnly = false;
 let session;
 
 before(async () => {
@@ -29,7 +30,7 @@ before(async () => {
       switch (url.pathname) {
         case '/oauth/login-options': return json({ providers: ['google', 'apple'] });
         case '/oauth/session': return expiredSession ? json({ error: 'invalid_request' }, 400) : json(session);
-        case '/oauth/login-state': return json({ verified: false, managementOnly: false });
+        case '/oauth/login-state': return json({ verified: false, managementOnly });
         case '/oauth/password': return json({ verified: body.email === 'reviewer@example.test' && body.password === 'fixture-only-password' });
         case '/oauth/email-code': return json({ sent: true });
         case '/oauth/verify': return json({ verified: body.code === '12345678' });
@@ -67,6 +68,7 @@ async function openPage(query = `?id=${requestId}`, options = {}) {
   calls = [];
   session = options.session || { clientName: 'ChatGPT', scopes: ['learning:read', 'profile:read'] };
   expiredSession = !!options.expired;
+  managementOnly = !!options.manage;
   const context = await browser.newContext({ locale: options.locale || 'en-US', viewport: options.viewport || { width: 1000, height: 850 } });
   const page = await context.newPage();
   const errors = [];
@@ -162,6 +164,10 @@ test('missing or malformed connection requests show recovery instead of dead log
       assert.equal(await page.getByRole('heading', { name: 'Start a new sign-in' }).isVisible(), true);
       assert.match(await page.locator('#screen-description').innerText(), /Start a new BuddyStudy connection in ChatGPT or Codex/);
       assert.equal(await page.getByRole('link', { name: 'Manage connected apps' }).getAttribute('href'), '/oauth/manage');
+      const guide = page.getByRole('link', {name: 'Installation and connection guide'});
+      assert.equal(await guide.getAttribute('href'), 'https://ghkdqhrbals.github.io/buddy-studdy/en/mcp.html');
+      await page.locator('#language').click();
+      assert.equal(await page.getByRole('link', {name: '설치 및 연결 방법'}).getAttribute('href'), 'https://ghkdqhrbals.github.io/buddy-studdy/mcp.html');
       assert.equal(calls.length, 0);
       assert.deepEqual(errors, []);
       if (!query) await capture(page, 'missing-connection-desktop');
@@ -175,6 +181,8 @@ test('expired connection requests hide login and offer a fresh entry', async () 
     await page.locator('#connection-entry').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#login').isVisible(), false);
     assert.match(await page.locator('#message').innerText(), /This request expired/);
+    assert.ok(await page.locator('#install-guide').isVisible());
+    assert.equal(await page.locator('#create-account').isVisible(), false);
     assert.equal(calls.filter(call => ['/oauth/password', '/oauth/email-code'].includes(call.path)).length, 0);
   } finally { await context.close(); }
 });
@@ -241,4 +249,53 @@ test('Codex consent follows the server session and shows only the requested perm
     assert.equal(calls.some(call => call.path === '/oauth/consent'), false);
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
+});
+
+test('first-time visitors can open the public app without sharing or replacing the OAuth request', async () => {
+  for (const clientName of ['ChatGPT', 'Codex']) {
+    const {context, page, errors} = await openPage(undefined, {
+      session: {clientName, scopes: ['learning:read']}, locale: 'ko-KR', viewport: {width: 320, height: 640}
+    });
+    try {
+      const link = page.getByRole('link', {name: 'iPhone 앱에서 가입하기'});
+      assert.equal(await link.getAttribute('href'), 'https://apps.apple.com/app/id6774108938');
+      assert.equal(await link.getAttribute('target'), '_blank');
+      assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+      assert.equal(await page.locator('#install-guide').isVisible(), false);
+      assert.ok(await page.locator('#login-apple').isVisible());
+      assert.ok(await page.locator('#login-google').isVisible());
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.locator('#language').click();
+      const create = page.getByRole('link', {name: 'Create an account in the iPhone app'});
+      const previous = page.url();
+      let referrer;
+      await context.route('https://apps.apple.com/**', route => {
+        referrer = route.request().headers().referer || '';
+        return route.fulfill({contentType: 'text/plain', body: 'Store fixture'});
+      });
+      const [store] = await Promise.all([context.waitForEvent('page'), create.click()]);
+      await store.waitForLoadState();
+      assert.equal(store.url(), 'https://apps.apple.com/app/id6774108938');
+      assert.equal(referrer, '');
+      assert.equal(await store.evaluate(() => window.opener === null), true);
+      await store.close();
+      assert.equal(page.url(), previous);
+      await page.locator('#login-email').click();
+      assert.equal(await page.locator('#create-account').isVisible(), false);
+      assert.equal(calls.some(call => ['/oauth/email-code', '/oauth/terms', '/oauth/consent'].includes(call.path)), false);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  }
+});
+
+test('connection management does not offer account creation or a plugin install', async () => {
+  for (const expired of [false, true]) {
+    const {context, page} = await openPage('?manage=1&id=' + requestId, {manage: true, expired});
+    try {
+      assert.equal(await page.locator('#create-account').isVisible(), false);
+      assert.equal(await page.locator('#install-guide').isVisible(), false);
+      if (expired) assert.ok(await page.getByRole('link', {name: 'Manage connected apps'}).isVisible());
+      else assert.ok(await page.locator('#login-password').isVisible());
+    } finally { await context.close(); }
+  }
 });

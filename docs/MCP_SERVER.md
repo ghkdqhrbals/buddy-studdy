@@ -1,16 +1,18 @@
 # BuddyStudy MCP Server
 
+[Install BuddyStudy in ChatGPT or Codex](https://chatgpt.com/plugins/plugin_asdk_app_6ae65ced3f908191ba7ddf9ba790bd25?open_in_app) · [설치 안내](https://ghkdqhrbals.github.io/buddy-studdy/mcp.html) · [Installation guide](https://ghkdqhrbals.github.io/buddy-studdy/en/mcp.html)
+
 ## Executive summary
 
-BuddyStudy exposes a private, stateless Model Context Protocol endpoint at
-`POST /api/v1/mcp`. An authenticated LLM client can read the current user's
+BuddyStudy provides a public, authenticated Model Context Protocol endpoint at
+`POST /api/v1/mcp?catalog=0.3`. Depending on the grant, a client can read the current user's
 profile, resume, interests, studies, questions, grading feedback, scores, and
 topic-level statistics, plus private Voice Tutor quota, session history, and
 Tutor Learning Results. A saved study node's learning history reads the same
 canonical QUESTION/VOICE_TUTOR records as the Records tab. Publicity and comments
-use that same record identity; full voice session evidence stays owner-only. The client can also
-update the private learning context, create root studies or child topics, request
-questions, submit answers, and delete a confirmed study subtree.
+use that same record identity; full voice session evidence stays owner-only. With the relevant permissions, a user can also create studies or topics,
+request questions, submit answers, save authored Q&A, and delete confirmed
+records or a study subtree. The public OAuth catalog excludes profile editing.
 
 The MCP transport retains the current Jackson 2 wire mapper and explicit Jackson 3 schema validator, matching the deployed Spring AI boundary. Startup and HTTP schema tests cover this combination.
 
@@ -20,9 +22,9 @@ served by any backend task without in-memory session affinity. The current
 Java SDK does not claim full support for the newer MCP `2026-07-28` protocol,
 so each intended host must be compatibility-tested before production rollout.
 
-The server is disabled by default in every profile with
-`MCP_SERVER_ENABLED=false`. Do not enable production until the privacy notice
-and the client authorization model described under Rollout are approved.
+The server defaults to `MCP_SERVER_ENABLED=false` in new deployments.
+The hosted production service enables MCP with per-user OAuth. See the
+[public verification record](verification/2026-12-24-codex-mcp.md).
 
 ## Codex and ChatGPT connections
 
@@ -71,13 +73,17 @@ user account connection, not an administrator account integration.
   or the email-code delivery allowance. Both login methods count towards the
   network limit of 30 attempts per hour. Throttled password requests return 429.
   Social login requires an exact existing provider/subject match; it never links
-  accounts by email. No signup, raw app token input or administrator login occurs.
+  accounts by email. New users can open the App Store from the sign-in chooser
+  and register in the iPhone app. The link opens separately and carries no
+  OAuth parameters. An expired request links to the localized setup guide.
+  The OAuth flow never creates accounts or requests app or administrator tokens.
   Unknown and ambiguous emails cannot sign in. Email delivery to Apple relay
   addresses requires relay sender configuration. Request lifetime is 10 minutes,
   codes have 8 digits and at most five attempts; Redis limits request volume.
 - `POST /oauth/token`: form-encoded authorization-code + S256 exchange or rotating
   refresh. A provided public client uses `token_endpoint_auth_methods_supported:
-  ["none"]`; no client secret, DCR or CIMD is used. `resource` is checked on
+  ["none"]`. The provided registration and the pinned metadata clients use no
+  shared secret. `resource` is checked on
   authorization and token requests. Every valid callback includes `iss` and state.
 - Access tokens last at most 15 minutes. Refresh authorization has an absolute
   30-day lifetime from the initial consent and does not slide on renewal.

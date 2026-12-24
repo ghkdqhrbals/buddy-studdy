@@ -1,7 +1,14 @@
-# Public submission checkpoint — 2026-11-18
+# BuddyStudy public distribution
 
-The requested outcome is a published BuddyStudy plugin in the ChatGPT directory.
-A deploy, private installation or locally valid archive does not meet that outcome.
+## 2026-12-24 · 0.3.0 published
+
+The [OpenAI directory entry](https://chatgpt.com/plugins/plugin_asdk_app_6ae65ced3f908191ba7ddf9ba790bd25)
+is published and listed. The dashboard reports one live server and 30 active
+tools. Direct Codex connections use the [MCP setup page](https://ghkdqhrbals.github.io/buddy-studdy/mcp.html).
+See [production verification](../../docs/verification/2026-12-24-codex-mcp.md)
+for the registry release and permission-specific counts.
+
+## Historical review · 2026-11-18
 
 OpenAI returned 0.2.1 for changes on November 18 KST because reviewers could
 not finish sign-in or OAuth. The portal shows **Changes required / Not published**.

@@ -25,6 +25,10 @@ const text = (ko, en) => language === 'ko' ? ko : en;
 function translate() {
   document.documentElement.lang = language;
   const prefix = language === 'ko' ? '' : 'en/';
+  const guide = document.getElementById('install-guide');
+  guide.href = `https://ghkdqhrbals.github.io/buddy-studdy/${prefix}mcp.html`;
+  guide.hidden = manage || stage !== 'entry';
+  document.getElementById('create-account').hidden = manage || stage !== 'choose' || !hasValidRequest;
   document.getElementById('connection-notice').href = clientName === 'Codex'
     ? `https://ghkdqhrbals.github.io/buddy-studdy/${prefix}codex-connection-2026-12-24.html`
     : `https://ghkdqhrbals.github.io/buddy-studdy/${prefix}${grantedScopes.has('profile:read') ? 'chatgpt-profile-learning-2026-10-31.html' : grantedScopes.has('learning:write') || grantedScopes.has('learning:delete') ? 'chatgpt-learning-management-2026-10-21.html' : 'chatgpt-connection-2026-10-20.html'}`;
