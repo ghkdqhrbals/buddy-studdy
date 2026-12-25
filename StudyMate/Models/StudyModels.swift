@@ -4597,6 +4597,7 @@ struct AppStrings {
     var increase: String { text("늘리기", "Increase", "増やす") }
     var minutes: String { text("분", "minutes", "分") }
     var answerScore: String { text("답변 점수", "Answer score", "回答スコア") }
+    var communityUserGeneratedQuestion: String { text("사용자 생성 질문", "User-created question", "ユーザー作成の問題") }
     func communityQuestionResult(score: Int, difficulty: Int) -> String {
         text(
             "\(score)점 · 난이도 \(difficulty)",

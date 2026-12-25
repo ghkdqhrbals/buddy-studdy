@@ -9,9 +9,10 @@ The study room supports two complementary ways to extend learning:
   misconception, asks for missing reasoning, or applies an understood concept
   to a new situation. The learner answers and receives normal grading feedback.
 - **Create a custom question:** the learner writes a study question and their
-  own answer, then explicitly saves both as a personal study record. The score
-  position displays **사용자 생성 질문 / Custom question** instead of a number.
-  There is no AI generation, grading, or synthetic zero score.
+  own answer, then explicitly saves both as a personal study record. Public
+  feed cards display **사용자 생성 질문 / User-created question / ユーザー作成の問題**
+  in the score and difficulty position. There is no AI generation, grading,
+  or synthetic zero score.
 
 Both actions are explicit. Receiving a scheduled question or a push never
 starts either action or replaces an active answer/composer draft. Existing
@@ -34,8 +35,8 @@ and reopening the record restores accepted work and stored drafts.
   question and answer are required to save. The resulting record is complete,
   not an unanswered question waiting for AI grading, and is accessible through
   the existing paginated record list and detail flow.
-- Follow-ups and custom questions stay private. A public original question
-  does not make its continuation public, and these records cannot be published.
+- Follow-ups stay private even when the original question is public. Custom
+  questions use the account's default visibility and can be made public or private.
 - Original scores are immutable. Follow-up grades are visible as additional
   practice, but excluded from independent topic ability and growth estimates,
   including client-side fallback calculations. Custom questions have no score
@@ -78,9 +79,16 @@ idempotency and drafts survive an uncertain response or app restart.
   is private, linked to the same topic, and excluded from ability/growth data.
 - Replay and race requests, including from two devices; verify one accepted
   question, one quota reservation, and exactly-once failure compensation.
-- Save a custom question and answer, reopen the record, and verify the custom
-  tag replaces every numeric grade/pending state. Confirm there are no OpenAI
-  calls, quota changes, or ability/growth samples.
+- Save a custom question and answer, reopen the record, and verify there is
+  no numeric grade or pending state. Confirm there are no OpenAI calls, quota
+  changes, or ability/growth samples.
+- Launch the iOS debug fixture `BUDDYSTUDY_SCREENSHOT_FIXTURE=mixed-feed`.
+  Compare adjacent learner-authored and graded cards in All Studies. Their
+  metadata rows should share a height at default text size, with reactions
+  aligned on the right. Check that the label fits at accessibility sizes.
+  Compare each horizontal divider with the one below the scope controls.
+  They should line up at both ends and use the same color and pixel height.
+  Confirm that the compact layout preserves the 44-point More button.
 - Preserve unsaved custom drafts and idempotency on network failure and app
   restart; a retried save must not create a second record.
 - Reject other users' record/thread/custom-question reads and writes.

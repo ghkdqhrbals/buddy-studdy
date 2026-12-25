@@ -2508,7 +2508,12 @@ final class AppState: ObservableObject {
                 )
             )
         }
-        if fixture == "custom-feed" {
+        if fixture == "mixed-feed" {
+            for index in publicQuestions.indices where index.isMultiple(of: 2) {
+                publicQuestions[index].source = "custom_question"
+                publicQuestions[index].gradingResult = nil
+            }
+        } else if fixture == "custom-feed" {
             let samples = [
                 ("Redis", "Redis에서 TTL을 설정한 키는 시간이 지나면 어떻게 삭제되나요?",
                  "만료된 키를 읽으면 Redis는 그 키를 없는 것으로 처리합니다. 접근이 없는 키도 주기적으로 일부를 검사해 정리하므로, 만료 시각과 메모리가 실제로 해제되는 시각은 다를 수 있습니다."),

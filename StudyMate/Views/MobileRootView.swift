@@ -1167,6 +1167,7 @@ enum MobileHomeStudyPresentationPolicy {
 
 private struct MobileHomeView: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.openURL) private var openURL
     @State private var selectedHomeScope: HomeFeedScope = .all
     @Environment(\.editMode) private var studyListEditMode
@@ -1828,6 +1829,15 @@ private struct MobileHomeView: View {
         }
     }
 
+    private var communityFeedDivider: some View {
+        Rectangle()
+            .fill(Color.secondary.opacity(0.2))
+            // Align the half-point rule to whole pixels at both 2x and 3x.
+            .frame(height: (0.5 * displayScale).rounded(.up) / displayScale)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
     private var communityFeedControls: some View {
         VStack(alignment: .leading, spacing: 2) {
             ViewThatFits(in: .horizontal) {
@@ -1850,9 +1860,7 @@ private struct MobileHomeView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 2)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Color.secondary.opacity(0.2)).frame(height: 0.5)
-        }
+        .overlay(alignment: .bottom) { communityFeedDivider }
     }
 
     private var communityScopeMenu: some View {
@@ -2260,6 +2268,10 @@ private struct MobileHomeView: View {
             } else {
                 ForEach(communityFeedItems) { item in
                     communityFeedRow(item)
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(
+                            communityFeedDivider.frame(maxHeight: .infinity, alignment: .bottom)
+                        )
                 }
 
                 if appState.isLoadingCommunityQuestions &&
@@ -2333,7 +2345,6 @@ private struct MobileHomeView: View {
                 }
             }
             .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 10))
-            .listRowBackground(Color.clear)
             .contextMenu {
                 Button {
                     isShowingAdvertisementSelectionExplanation = true
@@ -2361,7 +2372,6 @@ private struct MobileHomeView: View {
         case .nativeAdSlot(let slot):
             MobileNativeAdvertisementSlotRow(slot: slot, strings: strings)
                 .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 10))
-                .listRowBackground(Color.clear)
         }
     }
 
@@ -2380,11 +2390,13 @@ private struct MobileHomeView: View {
     }
 
     private func communityQuestionRow(_ question: CommunityQuestion) -> some View {
-        MobileCommunityQuestionRow(question: question, strings: strings, onOpen: { openCommunityQuestion(question) }) {
+        MobileCommunityQuestionRow(
+            question: question, strings: strings, isHomeFeed: true,
+            onOpen: { openCommunityQuestion(question) }
+        ) {
             communityQuestionActionsMenu(question)
         }
-        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 10))
-        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 8, trailing: 10))
         .contextMenu {
             communityQuestionActions(question)
         }
@@ -10826,6 +10838,7 @@ private struct MobileCommunityQuestionRow<Actions: View>: View {
     @EnvironmentObject private var appState: AppState
     var question: CommunityQuestion
     var strings: AppStrings
+    var isHomeFeed = false
     var onOpen: (() -> Void)? = nil
     @ViewBuilder var actions: () -> Actions
     @State private var showsLogin = false
@@ -10833,7 +10846,11 @@ private struct MobileCommunityQuestionRow<Actions: View>: View {
     private var displayed: CommunityQuestion { appState.currentCommunityQuizQuestion(question) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        // The feed's 44-point menu already provides breathing room around the author line.
+        let outerPadding: CGFloat = isHomeFeed ? 0 : 10
+        let contentSpacing: CGFloat = isHomeFeed ? 6 : 10
+
+        VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Button { onOpen?() } label: {
                     CommunityQuestionTopMeta(question: displayed, language: strings.language)
@@ -10843,6 +10860,7 @@ private struct MobileCommunityQuestionRow<Actions: View>: View {
                 .buttonStyle(.plain)
                 actions()
             }
+            .padding(.bottom, outerPadding)
             Button { onOpen?() } label: {
                 Group {
                     if displayed.questionFormat == .multipleChoice {
@@ -10868,13 +10886,15 @@ private struct MobileCommunityQuestionRow<Actions: View>: View {
                     Task { await appState.submitCommunityChoice(displayed, optionID: optionID) }
                 }
                 .id(displayed.id)
+                .padding(.top, contentSpacing)
             }
             Button { onOpen?() } label: {
                 CommunityQuestionStatsMeta(question: displayed, strings: strings)
             }
             .buttonStyle(.plain)
+            .padding(.top, contentSpacing)
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, outerPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .sheet(isPresented: $showsLogin) {
             NavigationStack { MobileLoginPage().padding(.horizontal, 16) }.environmentObject(appState)

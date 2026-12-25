@@ -6306,12 +6306,60 @@ final class QuestionGenerationFlowTests: XCTestCase {
         var graded = Self.threadRecord(id: "zero")
         graded.gradingResult?.score = 0
         var question = graded.asQuestionBrowseQuestion(author: nil)
+        let strings = AppStrings(language: .korean)
         XCTAssertEqual(CommunityQuestionResultPresentation(question: question)?.score, 0)
+        XCTAssertEqual(CommunityQuestionStatsMeta(question: question, strings: strings).resultLabel?.text, "0점 · 난이도 5")
         question.source = "custom_question"
         XCTAssertNil(CommunityQuestionResultPresentation(question: question))
+        XCTAssertEqual(CommunityQuestionStatsMeta(question: question, strings: strings).resultLabel?.text, "사용자 생성 질문")
         graded.source = "custom_question"
         XCTAssertNil(StudyRecordScorePolicy.average(records: [graded]))
         XCTAssertNil(TopicLevelRange.calculate(records: [graded]))
+    }
+
+    func testPublicAuthoredQuestionUsesLocalizedFeedLabelWithoutGradeOrDifficulty() {
+        var question = Self.threadRecord(id: "authored").asQuestionBrowseQuestion(author: nil)
+        question.source = "CUSTOM_QUESTION"
+        question.gradingResult = nil
+        let labels: [(AppLanguage, String)] = [
+            (.korean, "사용자 생성 질문"),
+            (.english, "User-created question"),
+            (.japanese, "ユーザー作成の問題")
+        ]
+        for (language, expected) in labels {
+            let meta = CommunityQuestionStatsMeta(question: question, strings: AppStrings(language: language))
+            XCTAssertEqual(meta.resultLabel?.text, expected)
+            XCTAssertEqual(meta.resultLabel?.accessibilityLabel, expected)
+        }
+    }
+
+    func testPublicAuthoredQuestionPreservesFeedRowHeightAndFitsLargeText() throws {
+        var question = Self.threadRecord(id: "layout").asQuestionBrowseQuestion(author: nil)
+        func measure(_ language: AppLanguage, _ typeSize: DynamicTypeSize) throws -> CGSize {
+            let meta = CommunityQuestionStatsMeta(question: question, strings: AppStrings(language: language))
+                .environment(\.dynamicTypeSize, typeSize)
+            let renderer = ImageRenderer(content: meta)
+            renderer.proposedSize = ProposedViewSize(width: 320, height: nil)
+            return try XCTUnwrap(renderer.uiImage).size
+        }
+
+        let graded = try measure(.korean, .large)
+        question.source = "custom_question"
+        question.gradingResult = nil
+        XCTAssertEqual(try measure(.korean, .large), graded)
+        let accessible = try measure(.english, .accessibility5)
+        XCTAssertLessThanOrEqual(accessible.width, 320)
+        XCTAssertGreaterThan(accessible.height, graded.height)
+    }
+
+    func testPublicUnscoredAndUnansweredQuestionsDoNotGetAnAuthoredLabel() {
+        var question = Self.threadRecord(id: "quiz").asQuestionBrowseQuestion(author: nil)
+        let strings = AppStrings(language: .korean)
+        question.questionFormat = .multipleChoice
+        XCTAssertNil(CommunityQuestionStatsMeta(question: question, strings: strings).resultLabel)
+        question.questionFormat = .freeText
+        question.gradingResult = nil
+        XCTAssertNil(CommunityQuestionStatsMeta(question: question, strings: strings).resultLabel)
     }
 
     func testHistoryAverageDistinguishesNoScoreFromAnActualZero() {

@@ -75,45 +75,45 @@ struct CommunityQuestionStatsMeta: View {
     var strings: AppStrings
 
     var body: some View {
+        let badge = resultLabel.map { label in
+            Text(label.text)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(Color.secondary.opacity(0.1), in: Capsule())
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(label.accessibilityLabel)
+        }
+
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
-                if let result = resultPresentation {
-                    learningResult(result)
+                if let badge {
+                    badge.fixedSize(horizontal: true, vertical: false)
                     Spacer(minLength: 4)
                 }
                 engagementMetrics
             }
 
             VStack(alignment: .leading, spacing: 9) {
-                if let result = resultPresentation {
-                    learningResult(result)
-                }
+                badge?.fixedSize(horizontal: false, vertical: true)
                 engagementMetrics
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var resultPresentation: CommunityQuestionResultPresentation? {
-        CommunityQuestionResultPresentation(question: question)
-    }
-
-    private func learningResult(_ result: CommunityQuestionResultPresentation) -> some View {
-        Text(
-            strings.communityQuestionResult(
-                score: result.score,
-                difficulty: result.difficulty
-            )
-        )
-        .font(.caption.weight(.semibold))
-        .foregroundStyle(.secondary)
-        .monospacedDigit()
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
-        .background(Color.secondary.opacity(0.1), in: Capsule())
-        .fixedSize(horizontal: true, vertical: false)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
+    var resultLabel: (text: String, accessibilityLabel: String)? {
+        #if os(iOS)
+        if question.isCustomQuestion {
+            let label = strings.communityUserGeneratedQuestion
+            return (label, label)
+        }
+        #endif
+        guard let result = CommunityQuestionResultPresentation(question: question) else { return nil }
+        return (
+            strings.communityQuestionResult(score: result.score, difficulty: result.difficulty),
             "\(strings.answerScore) \(result.score), \(strings.questionDifficulty) \(result.difficulty)"
         )
     }

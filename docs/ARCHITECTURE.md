@@ -227,15 +227,16 @@ gate results until participation. See
 [Multiple-choice questions](MULTIPLE_CHOICE_QUESTIONS.md) for contracts,
 localization, compatibility, and staged activation.
 
-iOS 1.3.0 extends owned graded records with bounded follow-up threads and
-private learner-authored question-and-answer records. Follow-up questions retain
+iOS supports bounded follow-up threads on owned graded records and
+learner-authored question-and-answer records. Follow-up questions retain
 parent/root identity and use the existing backend generation Saga, quota
 reservation, and grading lifecycle. Their grades are coached practice and
 must not enter ordinary ability/growth aggregations. Custom questions use the
 existing question/record persistence path, carry a custom source and completed
-status, have no grade, and bypass AI generation and question quota. The client
-shows a custom tag instead of a numeric score and stores drafts through
-SettingsStore and resumes backend-owned accepted work when reopening a record.
+status, have no grade, and bypass AI generation and question quota. Public feed
+cards use the question source to display a localized label in the score and
+difficulty position. The client stores drafts through SettingsStore and
+resumes backend-owned accepted work when reopening a record.
 See [FOLLOW_UP_QUESTIONS.md](FOLLOW_UP_QUESTIONS.md) for product and API behavior.
 
 ## Data Flow
